@@ -1,5 +1,5 @@
 {
-  "builder": "docker.io/library/golang:1.26.0",
+  "builder": "docker.io/library/golang:1.26.11",
   "probe": "docker.io/library/python:3.13-slim",
   "loki": "docker.io/grafana/loki:3.7.9",
   "alloy": "docker.io/grafana/alloy:v1.21.3",

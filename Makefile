@@ -1,8 +1,19 @@
 SHELL := /bin/bash
 VM := relayna-cell
-.PHONY: test build build-linux vm-up install observability-up smoke inference-up agents-build model-smoke dashboards-up dashboards-check
-test:
+.PHONY: test unit coverage format-check lint build build-linux vm-up install observability-up smoke inference-up agents-build model-smoke dashboards-up dashboards-check
+test: unit lint
+unit:
 	go test -race ./...
+coverage:
+	go test -race -coverprofile=coverage.out ./...
+format-check:
+	@files="$$(gofmt -l cmd internal pkg)" && { \
+		if [ -n "$$files" ]; then \
+			printf 'These files need gofmt -w.\n%s\n' "$$files" >&2; \
+			exit 1; \
+		fi; \
+	}
+lint:
 	go vet ./...
 build:
 	mkdir -p bin
