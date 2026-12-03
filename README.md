@@ -162,7 +162,7 @@ The supplied VM configuration targets **Apple Silicon** and allocates **4 CPUs, 
 
 ```bash
 brew install go lima python
-go version          # Go 1.26 or newer
+go version          # Go 1.26.11 or newer
 limactl --version   # Lima 2 or newer
 python3 --version
 ```
@@ -380,11 +380,25 @@ Replay requires enough room within the export budget and may produce duplicate L
 For the Linux installation, use `sudo python3 /opt/relayna-cell/scripts/verify-linux-setup.py` on the Linux machine. The commands below are development checks from the macOS checkout; `make test` itself can run wherever the required Go toolchain is installed.
 
 ```bash
-make test       # Go tests, race detector, and vet
+make format-check # Go formatting
+make lint         # Go vet
+make test         # Go tests with the race detector and go vet
+make coverage     # Go tests with the race detector and a coverage.out profile
 make smoke      # real Linux VM, Docker, gVisor, Alloy, and Loki checks
 make model-smoke # real Ollama + OpenAI Agents SDK checks (after model/image setup)
 make dashboards-check # live panel queries and totals against raw Loki events
 ```
+
+On branch pushes and pull requests, GitHub Actions checks Go formatting, runs
+`go vet`, and runs the Go tests with the race detector. The run summary shows
+overall Go statement coverage, and the coverage artifact contains the raw
+profile and an HTML report. The vulnerability scans check Go code and the
+standard library on Linux AMD64 and ARM64, the locked Python dependencies,
+and the Agents SDK image for fixable high or critical OS vulnerabilities.
+The scans also run weekly.
+
+See [standalone packaging](docs/standalone-packaging.md) for publishing or
+downloading a tagged Linux release.
 
 The integration test checks both execution modes, workspace transfer, read-only root filesystem, approved inference access, denied destinations, direct network bypass, resource limits, real SecCheck process events, retained history, and recovery after restarting Loki. It uses a deterministic local inference fixture, not a downloaded model. It cleans up the Cells it creates.
 

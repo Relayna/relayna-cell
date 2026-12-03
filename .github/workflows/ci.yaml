@@ -1,30 +1,169 @@
 name: Checks
+
 on:
   push:
+    branches: ['**']
   pull_request:
+  workflow_call:
+  schedule:
+    - cron: '19 2 * * 1'
+
 permissions:
   contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  GOTOOLCHAIN: local
+
 jobs:
-  test:
+  formatting:
+    name: Formatting
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-          cache: true
-      - run: make test
+          cache: false
+      - run: make format-check
+
+  lint:
+    name: Lint
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+      - run: make lint
+      - name: Validate GitHub Actions workflows
+        run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+      - name: Check Bash syntax
+        run: |
+          for script in scripts/*.sh scripts/cell; do
+            bash -n "$script"
+          done
+
+  unit-tests:
+    name: Unit tests and coverage
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+      - name: Run Go unit tests with the race detector
+        run: make coverage
+      - name: Generate coverage report
+        run: |
+          mkdir -p "$RUNNER_TEMP/coverage"
+          go tool cover -func=coverage.out | tee "$RUNNER_TEMP/coverage.txt"
+          go tool cover -html=coverage.out -o "$RUNNER_TEMP/coverage/coverage.html"
+          cp coverage.out "$RUNNER_TEMP/coverage/"
+          printf '### Go statement coverage\n\n**%s** overall\n' \
+            "$(awk '/^total:/ {print $NF}' "$RUNNER_TEMP/coverage.txt")" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: go-coverage-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/coverage/
+          if-no-files-found: error
+          retention-days: 30
+
+  build-and-config:
+    name: Build and configuration
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
       - run: make build build-linux
       - run: python3 scripts/build-dashboards.py --check
       - run: python3 scripts/test-linux-setup.py
-      - run: bash -n scripts/setup-linux.sh scripts/network-guard.sh scripts/agents-build.sh scripts/install.sh
       - run: docker compose -f deploy/observability/compose.yaml config --quiet
       - run: docker compose -f deploy/inference/compose.yaml config --quiet
-  agents-sdk:
+
+  go-vulnerabilities:
+    name: Go vulnerability scan (Linux ${{ matrix.arch }})
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [amd64, arm64]
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+      - name: Install govulncheck
+        env:
+          GOBIN: ${{ runner.temp }}
+        run: go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
+      - name: Scan Go dependencies and standard library
+        env:
+          CGO_ENABLED: '0'
+          GOOS: linux
+          GOARCH: ${{ matrix.arch }}
+          GOFLAGS: -mod=readonly
+        run: '"$RUNNER_TEMP/govulncheck" ./...'
+
+  python-vulnerabilities:
+    name: Python vulnerability scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@11f9893b081a58869d3b5fccaea48c9e9e46f990 # v8.3.2
+        with:
+          version: '0.13.12'
+      - name: Audit the locked Agents SDK runtime dependencies
+        run: uv audit --project examples/agents-sdk --locked --no-dev --python-version 3.13 --python-platform linux
+
+  agents-sdk:
+    name: Agents SDK image
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Build the locked uv environment
         run: docker build -t relayna-cell/agents-sdk:ci examples/agents-sdk
       - name: Check SDK startup without network or writable root
         run: docker run --rm --network none --read-only --user 65532:65532 relayna-cell/agents-sdk:ci
+      - name: Scan the image for fixable high and critical OS vulnerabilities
+        run: |
+          docker save -o "$RUNNER_TEMP/agents-sdk.tar" relayna-cell/agents-sdk:ci
+          docker run --rm \
+            --mount "type=bind,src=$RUNNER_TEMP/agents-sdk.tar,dst=/image.tar,readonly" \
+            aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 \
+            image --input /image.tar --no-progress --scanners vuln --pkg-types os \
+            --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1
