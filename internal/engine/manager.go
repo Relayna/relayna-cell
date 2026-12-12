@@ -36,6 +36,7 @@ type instance struct {
 	busy     bool
 }
 type Manager struct {
+	outcomeMu  sync.Mutex
 	mu         sync.Mutex
 	cells      map[string]*instance
 	containers map[string]string
@@ -142,10 +143,10 @@ func (m *Manager) Create(ctx context.Context, s cell.Spec) (cell.Cell, error) {
 		return cell.Cell{}, err
 	}
 	if s.TaskInference != nil && m.Proxy.TaskInference == nil {
-		return cell.Cell{}, fmt.Errorf("task inference is not configured on this Cell server")
+		return cell.Cell{}, &CreationError{Code: "inference_unavailable"}
 	}
 	if err := m.Store.Healthy(); err != nil {
-		return cell.Cell{}, err
+		return cell.Cell{}, &CreationError{Code: "audit_unavailable"}
 	}
 	m.mu.Lock()
 	active := 0
@@ -156,7 +157,7 @@ func (m *Manager) Create(ctx context.Context, s cell.Spec) (cell.Cell, error) {
 	}
 	if m.closing || active >= 8 {
 		m.mu.Unlock()
-		return cell.Cell{}, fmt.Errorf("runtime unavailable or maximum 8 active Cells reached")
+		return cell.Cell{}, &CreationError{Code: "capacity"}
 	}
 	now := time.Now().UTC()
 	id := audit.ID()
@@ -167,24 +168,27 @@ func (m *Manager) Create(ctx context.Context, s cell.Spec) (cell.Cell, error) {
 	initial := i.cell
 	m.mu.Unlock()
 	defer m.wg.Done()
-	fail := func(err error) (cell.Cell, error) {
+	fail := func(reason string) (cell.Cell, error) {
 		i.cancel()
 		m.mu.Lock()
 		i.cell.State = "failed"
-		i.cell.Error = err.Error()
+		i.cell.Error = cell.CreationMessage(reason)
 		c := i.cell
 		m.mu.Unlock()
 		if saveErr := m.Store.Save(c); saveErr == nil {
 			m.retire(i)
+		} else {
+			reason = "audit_unavailable"
 		}
+		err := m.preparationFailed(c, reason)
 		close(i.done)
 		return c, err
 	}
 	if err := m.Store.Save(initial); err != nil {
-		return fail(err)
+		return fail("audit_unavailable")
 	}
 	if err := m.emit(i.id, "", "control", "cell.requested", s); err != nil {
-		return fail(err)
+		return fail("audit_unavailable")
 	}
 	prepCtx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
@@ -198,7 +202,10 @@ func (m *Manager) Create(ctx context.Context, s cell.Spec) (cell.Cell, error) {
 	}
 	p, err := m.Backend.Prepare(prepCtx, i.id, runtimeSpec)
 	if err != nil {
-		return fail(err)
+		if prepCtx.Err() != nil {
+			return fail("prepare_canceled")
+		}
+		return fail("prepare_failed")
 	}
 	m.mu.Lock()
 	i.prepared = p
@@ -207,31 +214,30 @@ func (m *Manager) Create(ctx context.Context, s cell.Spec) (cell.Cell, error) {
 	m.containers[p.ContainerID] = i.id
 	failed := i.cell.State == "failed" || m.closing
 	m.mu.Unlock()
-	cleanup := func() {
+	cleanup := func(reason string) (cell.Cell, error) {
 		i.cancel()
 		m.Proxy.Revoke(i.id)
 		c, done := context.WithTimeout(context.Background(), 15*time.Second)
 		defer done()
-		m.Backend.Remove(c, p)
+		if err := m.Backend.Remove(c, p); err != nil {
+			reason = "prepare_cleanup_failed"
+		}
+		return fail(reason)
 	}
 	if failed {
-		cleanup()
-		return fail(fmt.Errorf("startup cancelled"))
+		return cleanup("prepare_canceled")
 	}
 	if s.TaskInference != nil && p.IP == "" {
-		cleanup()
-		return fail(fmt.Errorf("task inference requires an isolated proxy network"))
+		return cleanup("prepare_failed")
 	}
 	if p.IP != "" {
 		m.Proxy.Register(p.IP, network.Grant{CellID: i.id, Allow: s.Allow, TaskInference: s.TaskInference, Context: i.ctx})
 	}
 	if err = m.emit(i.id, "", "control", "cell.prepared", map[string]any{"container_id": p.ContainerID, "expires_at": i.cell.ExpiresAt}); err != nil {
-		cleanup()
-		return fail(err)
+		return cleanup("audit_unavailable")
 	}
 	if err = m.Backend.Start(prepCtx, p.ContainerID); err != nil {
-		cleanup()
-		return fail(err)
+		return cleanup("start_failed")
 	}
 	m.mu.Lock()
 	if i.cell.State != "failed" {
@@ -244,7 +250,7 @@ func (m *Manager) Create(ctx context.Context, s cell.Spec) (cell.Cell, error) {
 	go m.watch(i)
 	if err != nil {
 		m.Fault(p.ContainerID, err)
-		return c, err
+		return c, m.preparationFailed(c, "audit_unavailable")
 	}
 	return c, nil
 }

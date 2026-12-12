@@ -20,6 +20,7 @@ import (
 func Handler(m *engine.Manager) http.Handler {
 	mux := http.NewServeMux()
 	taskInferenceRoute(mux, m)
+	taskOutcomeRoute(mux, m)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		if e := m.Store.Healthy(); e != nil {
 			failure(w, e, 503)
@@ -33,9 +34,12 @@ func Handler(m *engine.Manager) http.Handler {
 			failure(w, e, 400)
 			return
 		}
+		if r.URL.Query().Get("task_outcome") == "1" {
+			s.TaskOutcome = true
+		}
 		c, e := m.Create(r.Context(), s)
 		if e != nil {
-			failure(w, e, 422)
+			creationFailure(w, c.ID, e)
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
