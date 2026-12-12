@@ -72,3 +72,20 @@ Database setup is excluded from the timed loops. The benchmark measures
 in-process reads. Migration time, write latency, export throughput and
 sandbox startup require separate measurements on the intended deployment.
 The test suite also checks SQLite query plans to catch accidental scans.
+
+Measure initial startup independently with a single timed open per size.
+
+```sh
+go test ./internal/audit -run '^$' -bench BenchmarkLegacyIndexBuild -benchtime=1x
+```
+
+One local Apple M1 Pro run with Go 1.26.12 took 0.23 s for 100,000 synthetic
+events and 2.26 s for 1,000,000. The closed database grew by 4.29 MiB and
+43.39 MiB respectively. The fixture groups 25 workload events per Cell with
+128-byte messages and no inference decisions. Different event sizes and
+inference density change this cost. The size difference excludes peak disk
+use for temporary files and WAL. Repeat on representative storage before
+planning a maintenance window.
+
+The race suite also checks eight concurrent writers during export archival
+and indexed replay after a process exits without closing its SQLite journal.
