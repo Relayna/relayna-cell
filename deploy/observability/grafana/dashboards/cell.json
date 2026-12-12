@@ -1,9 +1,9 @@
 {
   "uid": "relayna-cell",
   "title": "Relayna Cell",
-  "description": "Activity, execution outcomes and enforcement from the Loki audit projection. Integration-test traffic and expected restriction failures are included. CPU/memory utilization and live-state gauges require separate telemetry.",
+  "description": "Task results, execution outcomes and policy decisions from Loki. Choose All Cells or widen the time range if there are no matches. These historical records include integration tests.",
   "schemaVersion": 41,
-  "version": 2,
+  "version": 3,
   "editable": false,
   "tags": [
     "relayna-cell"
@@ -34,10 +34,19 @@
       "icon": "dashboard"
     },
     {
-      "title": "Investigate a Cell",
+      "title": "Investigate",
       "type": "link",
       "url": "/d/relayna-cell-audit/relayna-cell-investigation",
       "includeVars": true,
+      "keepTime": true,
+      "targetBlank": false,
+      "icon": "dashboard"
+    },
+    {
+      "title": "All Cells",
+      "type": "link",
+      "url": "/d/relayna-cell?var-cell_id=.%2A",
+      "includeVars": false,
       "keepTime": true,
       "targetBlank": false,
       "icon": "dashboard"
@@ -48,7 +57,7 @@
       {
         "name": "cell_id",
         "type": "textbox",
-        "label": "Cell ID (regex)",
+        "label": "Cell ID or regex \u00b7 .* for all",
         "current": {
           "text": ".*",
           "value": ".*"
@@ -59,8 +68,8 @@
   },
   "panels": [
     {
-      "id": 1,
-      "title": "Cells requested",
+      "id": 7,
+      "title": "SDK tasks completed",
       "type": "stat",
       "gridPos": {
         "x": 0,
@@ -72,7 +81,588 @@
         "type": "loki",
         "uid": "cell-loki"
       },
-      "description": "For the selected time range and Cell filter. Counts reflect events received by Loki, not current live state. Distinct Cell IDs with a cell.requested record.",
+      "description": "Only SDK attempts with a recorded final verdict appear. A command exit or Cell deletion alone cannot determine task success.",
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "count(sum by (cell_id) (count_over_time({service_name=\"relayna-cell\",source=\"control\"} | cell_id=~\"${cell_id:raw}\" | event_kind=\"task.finished\" | json result=\"data.status\", stage=\"data.stage\" | result=\"completed\" | __error__=\"\" [$__range]))) or vector(0)",
+          "queryType": "instant",
+          "legendFormat": "SDK tasks completed",
+          "datasource": {
+            "type": "loki",
+            "uid": "cell-loki"
+          },
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "min": 0,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          },
+          "noValue": "\u2014"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "orientation": "auto",
+        "textMode": "value",
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "wideLayout": true
+      }
+    },
+    {
+      "id": 8,
+      "title": "SDK tasks failed",
+      "type": "stat",
+      "gridPos": {
+        "x": 8,
+        "y": 0,
+        "w": 8,
+        "h": 3
+      },
+      "datasource": {
+        "type": "loki",
+        "uid": "cell-loki"
+      },
+      "description": "Only SDK attempts with a recorded final verdict appear. A command exit or Cell deletion alone cannot determine task success.",
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "count(sum by (cell_id) (count_over_time({service_name=\"relayna-cell\",source=\"control\"} | cell_id=~\"${cell_id:raw}\" | event_kind=\"task.finished\" | json result=\"data.status\", stage=\"data.stage\" | result=\"failed\" | __error__=\"\" [$__range]))) or vector(0)",
+          "queryType": "instant",
+          "legendFormat": "SDK tasks failed",
+          "datasource": {
+            "type": "loki",
+            "uid": "cell-loki"
+          },
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "min": 0,
+          "color": {
+            "mode": "thresholds"
+          },
+          "noValue": "\u2014",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "orientation": "auto",
+        "textMode": "value",
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "wideLayout": true
+      }
+    },
+    {
+      "id": 18,
+      "title": "Latest matching event",
+      "type": "stat",
+      "gridPos": {
+        "x": 16,
+        "y": 0,
+        "w": 8,
+        "h": 3
+      },
+      "datasource": {
+        "type": "loki",
+        "uid": "cell-loki"
+      },
+      "description": "Time of the newest matching record in Loki. If empty, widen the range or choose All Cells. Check delivery separately.",
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max(max_over_time({service_name=\"relayna-cell\"} | cell_id=~\"${cell_id:raw}\" | label_format stampms=`{{ __timestamp__ | unixEpochMillis }}` | unwrap stampms | __error__=\"\" [$__range]))",
+          "queryType": "instant",
+          "legendFormat": "Latest matching event",
+          "datasource": {
+            "type": "loki",
+            "uid": "cell-loki"
+          },
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "dateTimeAsLocal",
+          "decimals": 0,
+          "min": 0,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          },
+          "noValue": "No events in range"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "orientation": "auto",
+        "textMode": "value",
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "wideLayout": true
+      }
+    },
+    {
+      "id": 9,
+      "title": "Preparation failures",
+      "type": "stat",
+      "gridPos": {
+        "x": 0,
+        "y": 3,
+        "w": 8,
+        "h": 3
+      },
+      "datasource": {
+        "type": "loki",
+        "uid": "cell-loki"
+      },
+      "description": "All Cells that failed during preparation. SDK preparation failures also appear in the failed task count.",
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "count(sum by (cell_id) (count_over_time({service_name=\"relayna-cell\",source=\"control\"} | cell_id=~\"${cell_id:raw}\" | event_kind=\"cell.prepare_failed\" | __error__=\"\" [$__range]))) or vector(0)",
+          "queryType": "instant",
+          "legendFormat": "Preparation failures",
+          "datasource": {
+            "type": "loki",
+            "uid": "cell-loki"
+          },
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "min": 0,
+          "color": {
+            "mode": "thresholds"
+          },
+          "noValue": "\u2014",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "orientation": "auto",
+        "textMode": "value",
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "wideLayout": true
+      }
+    },
+    {
+      "id": 17,
+      "title": "Inference denials",
+      "type": "stat",
+      "gridPos": {
+        "x": 8,
+        "y": 3,
+        "w": 8,
+        "h": 3
+      },
+      "datasource": {
+        "type": "loki",
+        "uid": "cell-loki"
+      },
+      "description": "SDK inference requests denied locally. Gateway rejections appear as inference errors.",
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "count(sum by (event_id) (count_over_time({service_name=\"relayna-cell\",source=\"network\"} | cell_id=~\"${cell_id:raw}\" | event_kind=\"task.inference\" | json decision=\"data.decision\", status=\"data.status\" | decision=\"deny\" | __error__=\"\" [$__range]))) or vector(0)",
+          "queryType": "instant",
+          "legendFormat": "Inference denials",
+          "datasource": {
+            "type": "loki",
+            "uid": "cell-loki"
+          },
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "min": 0,
+          "color": {
+            "mode": "thresholds"
+          },
+          "noValue": "\u2014",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "orientation": "auto",
+        "textMode": "value",
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "wideLayout": true
+      }
+    },
+    {
+      "id": 19,
+      "title": "Inference errors",
+      "type": "stat",
+      "gridPos": {
+        "x": 16,
+        "y": 3,
+        "w": 8,
+        "h": 3
+      },
+      "datasource": {
+        "type": "loki",
+        "uid": "cell-loki"
+      },
+      "description": "Inference errors and non-200 gateway results. See network decisions for status and reason.",
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "count(sum by (event_id) (count_over_time({service_name=\"relayna-cell\",source=\"network\"} | cell_id=~\"${cell_id:raw}\" | event_kind=\"task.inference\" | json decision=\"data.decision\", status=\"data.status\" | decision=\"error\" or (decision=\"result\" and status!=\"200\") | __error__=\"\" [$__range]))) or vector(0)",
+          "queryType": "instant",
+          "legendFormat": "Inference errors",
+          "datasource": {
+            "type": "loki",
+            "uid": "cell-loki"
+          },
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "min": 0,
+          "color": {
+            "mode": "thresholds"
+          },
+          "noValue": "\u2014",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "orientation": "auto",
+        "textMode": "value",
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "wideLayout": true
+      }
+    },
+    {
+      "id": 25,
+      "title": "SDK task results \u00b7 open a Cell to investigate",
+      "type": "table",
+      "gridPos": {
+        "x": 0,
+        "y": 6,
+        "w": 24,
+        "h": 9
+      },
+      "datasource": {
+        "type": "loki",
+        "uid": "cell-loki"
+      },
+      "description": "Latest 100 verdict records. Only SDK attempts with a recorded final verdict appear. A command exit or Cell deletion alone cannot determine task success.",
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "{service_name=\"relayna-cell\",source=\"control\"} | cell_id=~\"${cell_id:raw}\" | event_kind=\"task.finished\" | json result=\"data.status\", stage=\"data.stage\" | line_format `{\"Cell\":\"{{.cell_id}}\",\"Result\":\"{{.result}}\",\"Stage\":\"{{.stage}}\"}`",
+          "queryType": "range",
+          "legendFormat": "",
+          "datasource": {
+            "type": "loki",
+            "uid": "cell-loki"
+          },
+          "editorMode": "code",
+          "maxLines": 100,
+          "direction": "backward"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "min": null,
+          "color": {
+            "mode": "palette-classic"
+          },
+          "noValue": "\u2014",
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "inspect": false
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Time"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "dateTimeAsLocal"
+              },
+              {
+                "id": "custom.width",
+                "value": 185
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Cell"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 335
+              },
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "title": "Investigate this Cell",
+                    "url": "/d/relayna-cell-audit/relayna-cell-investigation?var-cell_id=${__value.raw}&from=${__from}&to=${__to}",
+                    "targetBlank": false
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Result"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "completed": {
+                        "text": "Completed",
+                        "color": "green"
+                      },
+                      "exited": {
+                        "text": "Exited",
+                        "color": "blue"
+                      },
+                      "failed": {
+                        "text": "Failed",
+                        "color": "red"
+                      },
+                      "deleted": {
+                        "text": "Deleted",
+                        "color": "blue"
+                      },
+                      "interrupted": {
+                        "text": "Interrupted",
+                        "color": "orange"
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false
+        },
+        "sortBy": [
+          {
+            "displayName": "Time",
+            "desc": true
+          }
+        ]
+      },
+      "transformations": [
+        {
+          "id": "extractFields",
+          "options": {
+            "source": "Line",
+            "format": "json",
+            "replace": true,
+            "keepTime": true
+          }
+        },
+        {
+          "id": "groupBy",
+          "options": {
+            "fields": {
+              "Time": {
+                "operation": "groupby",
+                "aggregations": []
+              },
+              "Cell": {
+                "operation": "groupby",
+                "aggregations": []
+              },
+              "Result": {
+                "operation": "groupby",
+                "aggregations": []
+              },
+              "Stage": {
+                "operation": "groupby",
+                "aggregations": []
+              }
+            }
+          }
+        },
+        {
+          "id": "organize",
+          "options": {
+            "indexByName": {
+              "Time": 0,
+              "Cell": 1,
+              "Result": 2,
+              "Stage": 3
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 1,
+      "title": "Cells requested",
+      "type": "stat",
+      "gridPos": {
+        "x": 0,
+        "y": 15,
+        "w": 8,
+        "h": 3
+      },
+      "datasource": {
+        "type": "loki",
+        "uid": "cell-loki"
+      },
+      "description": "Counts reflect the selected Cell filter and time range in Loki. Distinct Cell IDs with a cell.requested record.",
       "targets": [
         {
           "refId": "A",
@@ -112,19 +702,16 @@
         "colorMode": "value",
         "graphMode": "none",
         "justifyMode": "center",
-        "wideLayout": true,
-        "text": {
-          "valueSize": 40
-        }
+        "wideLayout": true
       }
     },
     {
       "id": 2,
-      "title": "API executions completed",
+      "title": "API executions",
       "type": "stat",
       "gridPos": {
         "x": 8,
-        "y": 0,
+        "y": 15,
         "w": 8,
         "h": 3
       },
@@ -132,13 +719,13 @@
         "type": "loki",
         "uid": "cell-loki"
       },
-      "description": "For the selected time range and Cell filter. Counts reflect events received by Loki, not current live state. Includes command and file-transfer helper executions that finished or failed.",
+      "description": "Distinct API execution IDs, including file transfers. Delivery failures take precedence over exit codes within this time range.",
       "targets": [
         {
           "refId": "A",
-          "expr": "count(sum by (event_id) (count_over_time({service_name=\"relayna-cell\",source=\"control\"} | cell_id=~\"${cell_id:raw}\" | event_kind=~\"execution.finished|execution.failed\" | __error__=\"\" [$__range]))) or vector(0)",
+          "expr": "count(sum by (execution_id) (count_over_time({service_name=\"relayna-cell\",source=\"control\"} | cell_id=~\"${cell_id:raw}\" | event_kind=~\"execution[.](finished|failed)\" | execution_id!=\"\" | __error__=\"\" [$__range]))) or vector(0)",
           "queryType": "instant",
-          "legendFormat": "API executions completed",
+          "legendFormat": "API executions",
           "datasource": {
             "type": "loki",
             "uid": "cell-loki"
@@ -172,10 +759,7 @@
         "colorMode": "value",
         "graphMode": "none",
         "justifyMode": "center",
-        "wideLayout": true,
-        "text": {
-          "valueSize": 40
-        }
+        "wideLayout": true
       }
     },
     {
@@ -184,7 +768,7 @@
       "type": "stat",
       "gridPos": {
         "x": 16,
-        "y": 0,
+        "y": 15,
         "w": 8,
         "h": 3
       },
@@ -192,11 +776,11 @@
         "type": "loki",
         "uid": "cell-loki"
       },
-      "description": "Exit-code-zero executions / all finished or failed API executions. Includes workspace helpers. No value when there are no completed executions.",
+      "description": "Share with a zero exit and no execution failure. Distinct API execution IDs, including file transfers. Delivery failures take precedence over exit codes within this time range.",
       "targets": [
         {
           "refId": "A",
-          "expr": "100 * (count(sum by (event_id) (count_over_time({service_name=\"relayna-cell\",source=\"control\"} | cell_id=~\"${cell_id:raw}\" | event_kind=\"execution.finished\" | json code=\"data.exit_code\" | code=\"0\" | __error__=\"\" [$__range]))) or vector(0)) / (count(sum by (event_id) (count_over_time({service_name=\"relayna-cell\",source=\"control\"} | cell_id=~\"${cell_id:raw}\" | event_kind=~\"execution.finished|execution.failed\" | __error__=\"\" [$__range]))) or vector(0))",
+          "expr": "100 * (count(sum by (execution_id) (count_over_time({service_name=\"relayna-cell\",source=\"control\"} | cell_id=~\"${cell_id:raw}\" | event_kind=\"execution.finished\" | json code=\"data.exit_code\" | code=\"0\" | execution_id!=\"\" | __error__=\"\" [$__range])) unless sum by (execution_id) (count_over_time({service_name=\"relayna-cell\",source=\"control\"} | cell_id=~\"${cell_id:raw}\" | event_kind=\"execution.failed\" | execution_id!=\"\" | __error__=\"\" [$__range]))) or vector(0)) / (count(sum by (execution_id) (count_over_time({service_name=\"relayna-cell\",source=\"control\"} | cell_id=~\"${cell_id:raw}\" | event_kind=~\"execution[.](finished|failed)\" | execution_id!=\"\" | __error__=\"\" [$__range]))) or vector(0))",
           "queryType": "instant",
           "legendFormat": "API execution success",
           "datasource": {
@@ -212,11 +796,39 @@
           "decimals": 1,
           "min": 0,
           "color": {
-            "mode": "fixed",
-            "fixedColor": "green"
+            "mode": "thresholds"
           },
           "noValue": "\u2014",
-          "max": 100
+          "max": 100,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 0.001
+              },
+              {
+                "color": "green",
+                "value": 100
+              }
+            ]
+          },
+          "mappings": [
+            {
+              "type": "special",
+              "options": {
+                "match": "nan",
+                "result": {
+                  "text": "No executions",
+                  "color": "text"
+                }
+              }
+            }
+          ]
         },
         "overrides": []
       },
@@ -233,10 +845,7 @@
         "colorMode": "value",
         "graphMode": "none",
         "justifyMode": "center",
-        "wideLayout": true,
-        "text": {
-          "valueSize": 40
-        }
+        "wideLayout": true
       }
     },
     {
@@ -245,7 +854,7 @@
       "type": "stat",
       "gridPos": {
         "x": 0,
-        "y": 3,
+        "y": 18,
         "w": 8,
         "h": 3
       },
@@ -253,7 +862,7 @@
         "type": "loki",
         "uid": "cell-loki"
       },
-      "description": "For the selected time range and Cell filter. Counts reflect events received by Loki, not current live state. Successful exec transitions observed by SecCheck; initial container starts and clone events are separate.",
+      "description": "Successful exec transitions observed by SecCheck. Initial container starts and clone events are separate.",
       "targets": [
         {
           "refId": "A",
@@ -293,19 +902,16 @@
         "colorMode": "value",
         "graphMode": "none",
         "justifyMode": "center",
-        "wideLayout": true,
-        "text": {
-          "valueSize": 40
-        }
+        "wideLayout": true
       }
     },
     {
       "id": 5,
-      "title": "Network denials",
+      "title": "Destination denials",
       "type": "stat",
       "gridPos": {
         "x": 8,
-        "y": 3,
+        "y": 18,
         "w": 8,
         "h": 3
       },
@@ -313,13 +919,13 @@
         "type": "loki",
         "uid": "cell-loki"
       },
-      "description": "For the selected time range and Cell filter. Counts reflect events received by Loki, not current live state. Proxy-denied destinations. Intentional restriction tests are included.",
+      "description": "Proxy-denied network destinations. Intentional restriction tests are included.",
       "targets": [
         {
           "refId": "A",
           "expr": "count(sum by (event_id) (count_over_time({service_name=\"relayna-cell\",source=\"network\"} | cell_id=~\"${cell_id:raw}\" | event_kind=\"network.deny\" | __error__=\"\" [$__range]))) or vector(0)",
           "queryType": "instant",
-          "legendFormat": "Network denials",
+          "legendFormat": "Destination denials",
           "datasource": {
             "type": "loki",
             "uid": "cell-loki"
@@ -333,10 +939,22 @@
           "decimals": 0,
           "min": 0,
           "color": {
-            "mode": "fixed",
-            "fixedColor": "orange"
+            "mode": "thresholds"
           },
-          "noValue": "\u2014"
+          "noValue": "\u2014",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 1
+              }
+            ]
+          }
         },
         "overrides": []
       },
@@ -353,10 +971,7 @@
         "colorMode": "value",
         "graphMode": "none",
         "justifyMode": "center",
-        "wideLayout": true,
-        "text": {
-          "valueSize": 40
-        }
+        "wideLayout": true
       }
     },
     {
@@ -365,7 +980,7 @@
       "type": "stat",
       "gridPos": {
         "x": 16,
-        "y": 3,
+        "y": 18,
         "w": 8,
         "h": 3
       },
@@ -373,7 +988,7 @@
         "type": "loki",
         "uid": "cell-loki"
       },
-      "description": "For the selected time range and Cell filter. Counts reflect events received by Loki, not current live state. Zero means no gap reports were received; it does not prove complete coverage.",
+      "description": "Zero means no gap reports were received. Check delivery separately.",
       "targets": [
         {
           "refId": "A",
@@ -400,7 +1015,7 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "green",
+                "color": "text",
                 "value": null
               },
               {
@@ -425,10 +1040,256 @@
         "colorMode": "value",
         "graphMode": "none",
         "justifyMode": "center",
-        "wideLayout": true,
-        "text": {
-          "valueSize": 40
+        "wideLayout": true
+      }
+    },
+    {
+      "id": 20,
+      "title": "Cell lifecycle \u00b7 open a Cell to investigate",
+      "type": "table",
+      "gridPos": {
+        "x": 0,
+        "y": 21,
+        "w": 24,
+        "h": 7
+      },
+      "datasource": {
+        "type": "loki",
+        "uid": "cell-loki"
+      },
+      "description": "Latest 100 lifecycle outcomes including preparation failures and interruptions. Exit code is shown only on exit. A deleted Cell can have a failed task.",
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "{service_name=\"relayna-cell\",source=\"control\"} | cell_id=~\"${cell_id:raw}\" | event_kind=~\"cell[.](finished|prepare_failed|interrupted)\" | json state=\"data.state\", code=\"data.exit_code\", reason=\"data.reason\" | label_format state=`{{if eq .event_kind \"cell.prepare_failed\"}}failed{{else if eq .event_kind \"cell.interrupted\"}}interrupted{{else}}{{.state}}{{end}}` | line_format `{\"Cell\":\"{{.cell_id}}\",\"State\":\"{{.state}}\",\"Exit code\":{{if eq .state \"exited\"}}{{.code}}{{else}}null{{end}},\"Reason\":\"{{if eq .event_kind \"cell.prepare_failed\"}}prepare \u00b7 {{.reason}}{{end}}\"}`",
+          "queryType": "range",
+          "legendFormat": "",
+          "datasource": {
+            "type": "loki",
+            "uid": "cell-loki"
+          },
+          "editorMode": "code",
+          "maxLines": 100,
+          "direction": "backward"
         }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "min": null,
+          "color": {
+            "mode": "palette-classic"
+          },
+          "noValue": "\u2014",
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "inspect": false
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Time"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "dateTimeAsLocal"
+              },
+              {
+                "id": "custom.width",
+                "value": 185
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Cell"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 335
+              },
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "title": "Investigate this Cell",
+                    "url": "/d/relayna-cell-audit/relayna-cell-investigation?var-cell_id=${__value.raw}&from=${__from}&to=${__to}",
+                    "targetBlank": false
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "State"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "completed": {
+                        "text": "Completed",
+                        "color": "green"
+                      },
+                      "exited": {
+                        "text": "Exited",
+                        "color": "blue"
+                      },
+                      "failed": {
+                        "text": "Failed",
+                        "color": "red"
+                      },
+                      "deleted": {
+                        "text": "Deleted",
+                        "color": "blue"
+                      },
+                      "interrupted": {
+                        "text": "Interrupted",
+                        "color": "orange"
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false
+        },
+        "sortBy": [
+          {
+            "displayName": "Time",
+            "desc": true
+          }
+        ]
+      },
+      "transformations": [
+        {
+          "id": "extractFields",
+          "options": {
+            "source": "Line",
+            "format": "json",
+            "replace": true,
+            "keepTime": true
+          }
+        },
+        {
+          "id": "groupBy",
+          "options": {
+            "fields": {
+              "Time": {
+                "operation": "groupby",
+                "aggregations": []
+              },
+              "Cell": {
+                "operation": "groupby",
+                "aggregations": []
+              },
+              "State": {
+                "operation": "groupby",
+                "aggregations": []
+              },
+              "Exit code": {
+                "operation": "groupby",
+                "aggregations": []
+              },
+              "Reason": {
+                "operation": "groupby",
+                "aggregations": []
+              }
+            }
+          }
+        },
+        {
+          "id": "organize",
+          "options": {
+            "indexByName": {
+              "Time": 0,
+              "Cell": 1,
+              "State": 2,
+              "Exit code": 3,
+              "Reason": 4
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 21,
+      "title": "Failures, denials and audit gaps",
+      "type": "logs",
+      "gridPos": {
+        "x": 0,
+        "y": 28,
+        "w": 24,
+        "h": 8
+      },
+      "datasource": {
+        "type": "loki",
+        "uid": "cell-loki"
+      },
+      "description": "Latest 100 exceptions. A task and the event that caused its failure may both appear. Expand a record for details.",
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "{service_name=\"relayna-cell\"} | cell_id=~\"${cell_id:raw}\" | source=~\"control|network\" | json destination=\"data.destination\", reason=\"data.reason\", error=\"data.error\", stage=\"data.stage\", status=\"data.status\", decision=\"data.decision\" | event_kind=~\"network[.](deny|error)|audit[.]gap|execution[.]failed|cell[.](prepare_failed|cleanup_failed)\" or (event_kind=\"task.finished\" and status=\"failed\") or (event_kind=\"task.inference\" and (decision=~\"deny|error\" or (decision=\"result\" and status!=\"200\"))) | json audit_error=\"data.error\", verdict=\"data.status\", decision=\"data.decision\" | label_format detected_level=`{{if or .audit_error (eq .event_kind \"audit.gap\") (eq .event_kind \"network.error\") (eq .event_kind \"cell.prepare_failed\") (eq .event_kind \"execution.failed\") (eq .verdict \"failed\") (eq .decision \"error\") (and (eq .decision \"result\") (ne .verdict \"200\"))}}error{{else if or (eq .event_kind \"network.deny\") (eq .decision \"deny\")}}warn{{else}}info{{end}}` | label_format level=\"{{.detected_level}}\" | line_format `{{.event_kind}}  {{.decision}} {{.status}} {{.stage}} {{.reason}} {{.destination}} {{.error}}  cell={{.cell_id}}`",
+          "queryType": "range",
+          "legendFormat": "",
+          "datasource": {
+            "type": "loki",
+            "uid": "cell-loki"
+          },
+          "editorMode": "code",
+          "maxLines": 100,
+          "direction": "backward"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "min": 0,
+          "color": {
+            "mode": "palette-classic"
+          },
+          "noValue": "\u2014"
+        },
+        "overrides": []
+      },
+      "options": {
+        "showTime": true,
+        "showLabels": false,
+        "showCommonLabels": false,
+        "sortOrder": "Descending",
+        "wrapLogMessage": true,
+        "prettifyLogMessage": false,
+        "enableLogDetails": true,
+        "dedupStrategy": "exact"
       }
     },
     {
@@ -437,7 +1298,7 @@
       "type": "timeseries",
       "gridPos": {
         "x": 0,
-        "y": 6,
+        "y": 36,
         "w": 16,
         "h": 8
       },
@@ -445,7 +1306,7 @@
         "type": "loki",
         "uid": "cell-loki"
       },
-      "description": "Events in each displayed interval; the interval adapts to the time range. Missing buckets indicate no matching records, not a service-health guarantee. Runtime activity includes process clones and exits.",
+      "description": "Interval counts can lag the latest events by one bucket. Use the tables for recent activity. Runtime activity includes process clones and exits.",
       "targets": [
         {
           "refId": "A",
@@ -471,6 +1332,7 @@
           "custom": {
             "drawStyle": "bars",
             "lineInterpolation": "linear",
+            "barAlignment": -1,
             "lineWidth": 1,
             "fillOpacity": 65,
             "showPoints": "never",
@@ -566,16 +1428,16 @@
           "sort": "desc"
         }
       },
-      "interval": "1m",
-      "maxDataPoints": 120
+      "interval": "1s",
+      "maxDataPoints": 360
     },
     {
       "id": 11,
-      "title": "Cell outcomes",
+      "title": "Cell lifecycle states",
       "type": "piechart",
       "gridPos": {
         "x": 16,
-        "y": 6,
+        "y": 36,
         "w": 8,
         "h": 8
       },
@@ -583,11 +1445,11 @@
         "type": "loki",
         "uid": "cell-loki"
       },
-      "description": "State recorded in cell.finished, deduplicated by event ID. Deleted means the Cell was stopped by deletion. Exited describes lifecycle, not necessarily a zero process exit code. Preparation failures have no finished event.",
+      "description": "Completion, interruption and preparation failure records. A deletion or exit does not determine the task verdict.",
       "targets": [
         {
           "refId": "A",
-          "expr": "count by (state)(sum by (event_id,state) (count_over_time({service_name=\"relayna-cell\",source=\"control\"} | cell_id=~\"${cell_id:raw}\" | event_kind=\"cell.finished\" | json state=\"data.state\", code=\"data.exit_code\", error=\"data.error\" | __error__=\"\" [$__range])))",
+          "expr": "count by (state)(sum by (event_id,state) (count_over_time({service_name=\"relayna-cell\",source=\"control\"} | cell_id=~\"${cell_id:raw}\" | event_kind=~\"cell[.](finished|prepare_failed|interrupted)\" | json state=\"data.state\", code=\"data.exit_code\", reason=\"data.reason\" | label_format state=`{{if eq .event_kind \"cell.prepare_failed\"}}failed{{else if eq .event_kind \"cell.interrupted\"}}interrupted{{else}}{{.state}}{{end}}` | __error__=\"\" [$__range])))",
           "queryType": "instant",
           "legendFormat": "{{state}}",
           "datasource": {
@@ -618,7 +1480,7 @@
                 "id": "color",
                 "value": {
                   "mode": "fixed",
-                  "fixedColor": "green"
+                  "fixedColor": "blue"
                 }
               }
             ]
@@ -724,46 +1586,24 @@
     {
       "id": 12,
       "title": "API execution outcomes",
-      "type": "timeseries",
+      "type": "piechart",
       "gridPos": {
         "x": 0,
-        "y": 14,
-        "w": 12,
+        "y": 44,
+        "w": 8,
         "h": 8
       },
       "datasource": {
         "type": "loki",
         "uid": "cell-loki"
       },
-      "description": "Events in each displayed interval; the interval adapts to the time range. Missing buckets indicate no matching records, not a service-health guarantee. Non-zero exits can be expected restriction-test results.",
+      "description": "Distinct API execution IDs, including file transfers. Delivery failures take precedence over exit codes within this time range.",
       "targets": [
         {
           "refId": "A",
-          "expr": "sum(count_over_time({service_name=\"relayna-cell\",source=\"control\"} | cell_id=~\"${cell_id:raw}\" | event_kind=\"execution.finished\" | json code=\"data.exit_code\" | code=\"0\" | __error__=\"\" | keep source [$__interval]))",
-          "queryType": "range",
-          "legendFormat": "Exit 0",
-          "datasource": {
-            "type": "loki",
-            "uid": "cell-loki"
-          },
-          "editorMode": "code"
-        },
-        {
-          "refId": "B",
-          "expr": "sum(count_over_time({service_name=\"relayna-cell\",source=\"control\"} | cell_id=~\"${cell_id:raw}\" | event_kind=\"execution.finished\" | json code=\"data.exit_code\" | code!=\"0\" | __error__=\"\" | keep source [$__interval]))",
-          "queryType": "range",
-          "legendFormat": "Non-zero exit",
-          "datasource": {
-            "type": "loki",
-            "uid": "cell-loki"
-          },
-          "editorMode": "code"
-        },
-        {
-          "refId": "C",
-          "expr": "sum(count_over_time({service_name=\"relayna-cell\",source=\"control\"} | cell_id=~\"${cell_id:raw}\" | event_kind=\"execution.failed\" | __error__=\"\" | keep source [$__interval]))",
-          "queryType": "range",
-          "legendFormat": "Execution error",
+          "expr": "label_replace(count(sum by (execution_id) (count_over_time({service_name=\"relayna-cell\",source=\"control\"} | cell_id=~\"${cell_id:raw}\" | event_kind=\"execution.finished\" | json code=\"data.exit_code\" | code=\"0\" | execution_id!=\"\" | __error__=\"\" [$__range])) unless sum by (execution_id) (count_over_time({service_name=\"relayna-cell\",source=\"control\"} | cell_id=~\"${cell_id:raw}\" | event_kind=\"execution.failed\" | execution_id!=\"\" | __error__=\"\" [$__range]))), \"outcome\", \"Exit 0\", \"\", \"\") or label_replace(count(sum by (execution_id) (count_over_time({service_name=\"relayna-cell\",source=\"control\"} | cell_id=~\"${cell_id:raw}\" | event_kind=\"execution.finished\" | json code=\"data.exit_code\" | code!=\"0\" | execution_id!=\"\" | __error__=\"\" [$__range])) unless sum by (execution_id) (count_over_time({service_name=\"relayna-cell\",source=\"control\"} | cell_id=~\"${cell_id:raw}\" | event_kind=\"execution.failed\" | execution_id!=\"\" | __error__=\"\" [$__range]))), \"outcome\", \"Non-zero exit\", \"\", \"\") or label_replace(count(sum by (execution_id) (count_over_time({service_name=\"relayna-cell\",source=\"control\"} | cell_id=~\"${cell_id:raw}\" | event_kind=\"execution.failed\" | execution_id!=\"\" | __error__=\"\" [$__range]))), \"outcome\", \"Execution error\", \"\", \"\")",
+          "queryType": "instant",
+          "legendFormat": "{{outcome}}",
           "datasource": {
             "type": "loki",
             "uid": "cell-loki"
@@ -779,30 +1619,7 @@
           "color": {
             "mode": "palette-classic"
           },
-          "noValue": "\u2014",
-          "custom": {
-            "drawStyle": "bars",
-            "lineInterpolation": "linear",
-            "lineWidth": 1,
-            "fillOpacity": 65,
-            "showPoints": "never",
-            "spanNulls": false,
-            "stacking": {
-              "mode": "normal",
-              "group": "A"
-            },
-            "axisPlacement": "left",
-            "axisLabel": "Events",
-            "axisCenteredZero": false,
-            "scaleDistribution": {
-              "type": "linear"
-            },
-            "hideFrom": {
-              "legend": false,
-              "tooltip": false,
-              "viz": false
-            }
-          }
+          "noValue": "\u2014"
         },
         "overrides": [
           {
@@ -853,34 +1670,71 @@
         ]
       },
       "options": {
+        "pieType": "donut",
+        "displayLabels": [
+          "percent"
+        ],
         "legend": {
-          "displayMode": "list",
+          "displayMode": "table",
           "placement": "bottom",
-          "showLegend": true
+          "showLegend": true,
+          "values": [
+            "value"
+          ]
         },
         "tooltip": {
-          "mode": "multi",
+          "mode": "single",
           "sort": "desc"
+        },
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": ""
         }
       },
-      "interval": "1m",
-      "maxDataPoints": 120
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            }
+          }
+        },
+        {
+          "id": "rowsToFields",
+          "options": {
+            "mappings": [
+              {
+                "fieldName": "outcome",
+                "handlerKey": "field.name"
+              },
+              {
+                "fieldName": "Value #A",
+                "handlerKey": "field.value"
+              }
+            ]
+          }
+        }
+      ]
     },
     {
       "id": 13,
-      "title": "Network decisions over time",
+      "title": "Destination decisions over time",
       "type": "timeseries",
       "gridPos": {
-        "x": 12,
-        "y": 14,
-        "w": 12,
+        "x": 8,
+        "y": 44,
+        "w": 16,
         "h": 8
       },
       "datasource": {
         "type": "loki",
         "uid": "cell-loki"
       },
-      "description": "Events in each displayed interval; the interval adapts to the time range. Missing buckets indicate no matching records, not a service-health guarantee. Allowed is an authorization decision, not proof of a completed upstream connection.",
+      "description": "Interval counts can lag the latest events by one bucket. Use the tables for recent activity. Allowed is an authorization decision. Inference decisions have separate totals.",
       "targets": [
         {
           "refId": "A",
@@ -928,6 +1782,7 @@
           "custom": {
             "drawStyle": "bars",
             "lineInterpolation": "linear",
+            "barAlignment": -1,
             "lineWidth": 1,
             "fillOpacity": 65,
             "showPoints": "never",
@@ -1008,8 +1863,8 @@
           "sort": "desc"
         }
       },
-      "interval": "1m",
-      "maxDataPoints": 120
+      "interval": "1s",
+      "maxDataPoints": 360
     },
     {
       "id": 14,
@@ -1017,7 +1872,7 @@
       "type": "bargauge",
       "gridPos": {
         "x": 0,
-        "y": 22,
+        "y": 52,
         "w": 9,
         "h": 7
       },
@@ -1116,7 +1971,7 @@
       "type": "bargauge",
       "gridPos": {
         "x": 9,
-        "y": 22,
+        "y": 52,
         "w": 8,
         "h": 7
       },
@@ -1215,7 +2070,7 @@
       "type": "piechart",
       "gridPos": {
         "x": 17,
-        "y": 22,
+        "y": 52,
         "w": 7,
         "h": 7
       },
@@ -1223,7 +2078,7 @@
         "type": "loki",
         "uid": "cell-loki"
       },
-      "description": "Distinct requested Cells by mode. Session: delegated commands. Agent: the entire workload runs inside Cell.",
+      "description": "Distinct requested Cells by mode. Session delegates commands. Agent runs the entire workload inside Cell.",
       "targets": [
         {
           "refId": "A",
@@ -1332,12 +2187,12 @@
       ]
     },
     {
-      "id": 20,
-      "title": "Recent Cell outcomes \u00b7 click a Cell to investigate",
-      "type": "table",
+      "id": 22,
+      "title": "Recent workload output",
+      "type": "logs",
       "gridPos": {
         "x": 0,
-        "y": 29,
+        "y": 59,
         "w": 24,
         "h": 9
       },
@@ -1345,224 +2200,7 @@
         "type": "loki",
         "uid": "cell-loki"
       },
-      "description": "Latest 100 cell.finished records. Exit code is shown only for the exited state; deletion and timeout defaults are not process success. Outcome is at finish time; later deletion does not rewrite this historical event. Open the Cell link for process and command evidence.",
-      "targets": [
-        {
-          "refId": "A",
-          "expr": "{service_name=\"relayna-cell\",source=\"control\"} | cell_id=~\"${cell_id:raw}\" | event_kind=\"cell.finished\" | json state=\"data.state\", code=\"data.exit_code\", error=\"data.error\" | line_format `{\"Cell\":\"{{.cell_id}}\",\"State\":\"{{.state}}\",\"Exit code\":{{if eq .state \"exited\"}}{{.code}}{{else}}null{{end}}}`",
-          "queryType": "range",
-          "legendFormat": "",
-          "datasource": {
-            "type": "loki",
-            "uid": "cell-loki"
-          },
-          "editorMode": "code",
-          "maxLines": 100,
-          "direction": "backward"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "short",
-          "decimals": 0,
-          "min": null,
-          "color": {
-            "mode": "palette-classic"
-          },
-          "noValue": "\u2014",
-          "custom": {
-            "align": "auto",
-            "cellOptions": {
-              "type": "auto"
-            },
-            "inspect": false
-          }
-        },
-        "overrides": [
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "Time"
-            },
-            "properties": [
-              {
-                "id": "unit",
-                "value": "dateTimeAsLocal"
-              },
-              {
-                "id": "custom.width",
-                "value": 185
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "Cell"
-            },
-            "properties": [
-              {
-                "id": "custom.width",
-                "value": 335
-              },
-              {
-                "id": "links",
-                "value": [
-                  {
-                    "title": "Investigate this Cell",
-                    "url": "/d/relayna-cell-audit/relayna-cell-investigation?var-cell_id=${__value.raw}&from=${__from}&to=${__to}",
-                    "targetBlank": false
-                  }
-                ]
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "State"
-            },
-            "properties": [
-              {
-                "id": "custom.cellOptions",
-                "value": {
-                  "type": "color-text"
-                }
-              },
-              {
-                "id": "mappings",
-                "value": [
-                  {
-                    "type": "value",
-                    "options": {
-                      "exited": {
-                        "text": "Exited",
-                        "color": "green"
-                      },
-                      "failed": {
-                        "text": "Failed",
-                        "color": "red"
-                      },
-                      "deleted": {
-                        "text": "Deleted",
-                        "color": "blue"
-                      },
-                      "interrupted": {
-                        "text": "Interrupted",
-                        "color": "orange"
-                      }
-                    }
-                  }
-                ]
-              }
-            ]
-          }
-        ]
-      },
-      "options": {
-        "showHeader": true,
-        "cellHeight": "sm",
-        "footer": {
-          "show": false
-        },
-        "sortBy": [
-          {
-            "displayName": "Time",
-            "desc": true
-          }
-        ]
-      },
-      "transformations": [
-        {
-          "id": "extractFields",
-          "options": {
-            "source": "Line",
-            "format": "json",
-            "replace": true,
-            "keepTime": true
-          }
-        },
-        {
-          "id": "organize",
-          "options": {
-            "indexByName": {
-              "Time": 0,
-              "Cell": 1,
-              "State": 2,
-              "Exit code": 3
-            }
-          }
-        }
-      ]
-    },
-    {
-      "id": 21,
-      "title": "Denials and audit exceptions",
-      "type": "logs",
-      "gridPos": {
-        "x": 0,
-        "y": 38,
-        "w": 12,
-        "h": 9
-      },
-      "datasource": {
-        "type": "loki",
-        "uid": "cell-loki"
-      },
-      "description": "Latest 100 denials, execution errors, cleanup failures and audit-gap reports. Expand a line for its original fields.",
-      "targets": [
-        {
-          "refId": "A",
-          "expr": "{service_name=\"relayna-cell\"} | cell_id=~\"${cell_id:raw}\" | event_kind=~\"network.deny|audit.gap|execution.failed|cell.cleanup_failed\" | json destination=\"data.destination\", reason=\"data.reason\", error=\"data.error\" | json audit_error=\"data.error\" | label_format detected_level=`{{if or .audit_error (eq .event_kind \"audit.gap\") (eq .event_kind \"network.error\")}}error{{else if eq .event_kind \"network.deny\"}}warn{{else}}info{{end}}` | label_format level=\"{{.detected_level}}\" | line_format `{{.event_kind}}  cell={{.cell_id}}  {{.destination}} {{.reason}}{{.error}}`",
-          "queryType": "range",
-          "legendFormat": "",
-          "datasource": {
-            "type": "loki",
-            "uid": "cell-loki"
-          },
-          "editorMode": "code",
-          "maxLines": 100,
-          "direction": "backward"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "short",
-          "decimals": 0,
-          "min": 0,
-          "color": {
-            "mode": "palette-classic"
-          },
-          "noValue": "\u2014"
-        },
-        "overrides": []
-      },
-      "options": {
-        "showTime": true,
-        "showLabels": false,
-        "showCommonLabels": false,
-        "sortOrder": "Descending",
-        "wrapLogMessage": true,
-        "prettifyLogMessage": false,
-        "enableLogDetails": true,
-        "dedupStrategy": "exact"
-      }
-    },
-    {
-      "id": 22,
-      "title": "Recent workload output",
-      "type": "logs",
-      "gridPos": {
-        "x": 12,
-        "y": 38,
-        "w": 12,
-        "h": 9
-      },
-      "datasource": {
-        "type": "loki",
-        "uid": "cell-loki"
-      },
-      "description": "Workload-provided text, not trusted evidence of policy enforcement. Includes contained SDK messages. Expand a line to see its Cell and execution IDs.",
+      "description": "Workload-provided text. Expand a line to see its Cell and execution IDs.",
       "targets": [
         {
           "refId": "A",
