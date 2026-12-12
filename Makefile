@@ -1,11 +1,11 @@
 SHELL := /bin/bash
 VM := relayna-cell
-.PHONY: test unit coverage format-check lint build build-linux vm-up install observability-up smoke inference-up agents-build model-smoke dashboards-up dashboards-check
+.PHONY: test unit coverage format-check lint build build-linux vm-up install observability-up smoke inference-up agents-build model-smoke dashboards-up dashboards-test dashboards-check
 test: unit lint
 unit:
 	go test -race ./...
 coverage:
-	go test -race -coverprofile=coverage.out ./...
+	go test -race -coverpkg=./... -coverprofile=coverage.out ./...
 format-check:
 	@files="$$(gofmt -l cmd internal pkg)" && { \
 		if [ -n "$$files" ]; then \
@@ -40,6 +40,8 @@ model-smoke:
 	bash scripts/model-smoke.sh
 dashboards-up:
 	bash scripts/dashboards-up.sh
-dashboards-check:
+dashboards-test:
 	python3 scripts/build-dashboards.py --check
+	python3 scripts/test-dashboards.py
+dashboards-check: dashboards-test
 	python3 scripts/check-dashboards.py

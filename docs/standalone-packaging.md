@@ -2,8 +2,10 @@
 
 ## GitHub Releases
 
-Push an annotated `cell-vMAJOR.MINOR.PATCH` tag for the commit you want to
-release.
+Set `Version` in `pkg/cell/version.go`, update the changelog and verify
+`go run ./cmd/cell --version` before tagging. The release workflow requires
+the annotated `cell-vMAJOR.MINOR.PATCH` tag to match the bundled version.
+For example, for a future version 1.2.3, run the following commands.
 
 ```sh
 git tag -a cell-v1.2.3 -m 'Release Cell v1.2.3'
@@ -33,7 +35,10 @@ four binaries, including the SDK task launcher, under `/opt/relayna-cell/bin`.
 ```sh
 sudo bash scripts/setup-linux.sh --engine docker --inference none \
   --bin-dir /absolute/path/to/relayna-cell-linux-arm64/bin
-/opt/relayna-cell/bin/cell-task --help
+cat relayna-cell-linux-arm64/VERSION
+/opt/relayna-cell/bin/cell --version
+/opt/relayna-cell/bin/cell-server --version
+/opt/relayna-cell/bin/cell-task --version
 sudo /opt/relayna-cell/bin/cell health
 ```
 
@@ -56,7 +61,7 @@ bash scripts/package-standalone.sh arm64 ./bin/standalone
 # Use amd64 for an x86_64 Linux VM.
 ```
 
-The archive contains `cell-server`, `cell-init`, `cell`, `cell-task`, the
+The archive includes `VERSION`, `CHANGELOG.md` and operator guides. It contains `cell-server`, `cell-init`, `cell`, `cell-task`, the
 systemd unit, the gVisor trace configuration, and both SDK example images'
 build inputs. Verify the archive with `sha256sum -c` or `shasum -a 256 -c`.
 The VM still needs a configured rootful Docker or Podman runtime, gVisor, and

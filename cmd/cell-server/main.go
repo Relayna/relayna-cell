@@ -4,6 +4,7 @@ import (
 	"context"
 	"flag"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"os"
@@ -18,22 +19,38 @@ import (
 	"github.com/sarattha/relayna-cell/internal/observer"
 	"github.com/sarattha/relayna-cell/internal/runtime"
 	"github.com/sarattha/relayna-cell/internal/taskinference"
+	"github.com/sarattha/relayna-cell/pkg/cell"
 )
 
 func main() {
-	if e := run(); e != nil {
+	if e := run(os.Args[1:], os.Stdout, os.Stderr); e != nil {
 		fmt.Fprintln(os.Stderr, e)
 		os.Exit(1)
 	}
 }
-func run() error {
-	data := flag.String("data-dir", "/var/lib/relayna-cell", "persistent state directory")
-	rundir := flag.String("run-dir", "/run/relayna-cell", "Unix socket directory")
-	containerEngine := flag.String("engine", "docker", "local rootful container engine: docker or podman")
-	archiveDir := flag.String("audit-archive-dir", "", "absolute path to a private audit export archive")
-	hotRetention := flag.Duration("audit-hot-retention", 24*time.Hour, "minimum age of an audit segment before archival")
-	taskInferenceConfig := flag.String("task-inference-config", "", "owner-only SDK task inference configuration file")
-	flag.Parse()
+func run(args []string, stdout, stderr io.Writer) error {
+	flags := flag.NewFlagSet("cell-server", flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	version := flags.Bool("version", false, "print server version and exit")
+	data := flags.String("data-dir", "/var/lib/relayna-cell", "persistent state directory")
+	rundir := flags.String("run-dir", "/run/relayna-cell", "Unix socket directory")
+	containerEngine := flags.String("engine", "docker", "local rootful container engine: docker or podman")
+	archiveDir := flags.String("audit-archive-dir", "", "absolute path to a private audit export archive")
+	hotRetention := flags.Duration("audit-hot-retention", 24*time.Hour, "minimum age of an audit segment before archival")
+	taskInferenceConfig := flags.String("task-inference-config", "", "owner-only SDK task inference configuration file")
+	if err := flags.Parse(args); err != nil {
+		if err == flag.ErrHelp {
+			return nil
+		}
+		return err
+	}
+	if flags.NArg() != 0 {
+		return fmt.Errorf("cell-server accepts no positional arguments")
+	}
+	if *version {
+		_, err := fmt.Fprintln(stdout, "cell-server "+cell.Version)
+		return err
+	}
 	if os.Geteuid() != 0 {
 		return fmt.Errorf("run cell-server as root inside the dedicated Linux VM")
 	}
