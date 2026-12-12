@@ -8,7 +8,7 @@ ROOT = Path(__file__).resolve().parents[1]
 DEST = ROOT / 'deploy/observability/grafana/dashboards'
 DS = {'type': 'loki', 'uid': 'cell-loki'}
 COLORS = {'control': 'blue', 'runtime': 'purple', 'network': 'orange', 'workload': '#008a8a',
-          'exited': 'green', 'failed': 'red', 'deleted': 'blue', 'interrupted': 'orange',
+          'completed': 'green', 'exited': 'blue', 'failed': 'red', 'deleted': 'blue', 'interrupted': 'orange',
           'Exit 0': 'green', 'Non-zero exit': 'orange', 'Execution error': 'red',
           'Allowed': 'green', 'Denied': 'red', 'Error': 'orange', 'session': 'blue', 'agent': 'purple'}
 
@@ -62,15 +62,20 @@ def panel(pid, title, ptype, rect, queries, description=''):
             'options': {}}
 
 
-def stat(pid, title, x, query, color, description, unit='short', width=4, alarm=False):
-    p = panel(pid, title, 'stat', (x, 0, width, 4), [target(query, title, True)], description)
+def stat(pid, title, x, y, query, color, description, unit='short', alarm=False, width=8):
+    p = panel(pid, title, 'stat', (x, y, width, 3), [target(query, title, True)], description)
     d = p['fieldConfig']['defaults']
     d.update(unit=unit, color={'mode': 'fixed', 'fixedColor': color})
     if unit == 'percent':
-        d.update(decimals=1, max=100)
+        d.update(decimals=1, max=100, color={'mode': 'thresholds'},
+                 thresholds={'mode': 'absolute', 'steps': [
+                     {'color': 'red', 'value': None}, {'color': 'orange', 'value': 0.001},
+                     {'color': 'green', 'value': 100}]},
+                 mappings=[{'type': 'special', 'options': {
+                     'match': 'nan', 'result': {'text': 'No executions', 'color': 'text'}}}])
     if alarm:
         d.update(color={'mode': 'thresholds'}, thresholds={'mode': 'absolute', 'steps': [
-            {'color': 'green', 'value': None}, {'color': 'red', 'value': 1}]})
+            {'color': 'text', 'value': None}, {'color': color, 'value': 1}]})
     p['options'] = {'reduceOptions': {'calcs': ['lastNotNull'], 'fields': '', 'values': False},
                     'orientation': 'auto', 'textMode': 'value', 'colorMode': 'value',
                     'graphMode': 'none', 'justifyMode': 'center', 'wideLayout': True}
@@ -79,10 +84,10 @@ def stat(pid, title, x, query, color, description, unit='short', width=4, alarm=
 
 def timeseries(pid, title, rect, queries, colors, description, bars=False):
     p = panel(pid, title, 'timeseries', rect, queries, description)
-    p.update(interval='1m', maxDataPoints=120)
+    p.update(interval='1s', maxDataPoints=360)
     p['fieldConfig']['defaults']['custom'] = {
         'drawStyle': 'bars' if bars else 'line', 'lineInterpolation': 'linear',
-        'lineWidth': 1 if bars else 2, 'fillOpacity': 65 if bars else 12,
+        'barAlignment': -1, 'lineWidth': 1 if bars else 2, 'fillOpacity': 65 if bars else 12,
         'showPoints': 'never', 'spanNulls': False,
         'stacking': {'mode': 'normal', 'group': 'A'},
         'axisPlacement': 'left', 'axisLabel': 'Events', 'axisCenteredZero': False,
@@ -131,8 +136,14 @@ def logs(pid, title, rect, query, description, limit=100, trusted=True):
     if trusted:
         # Loki's text heuristic mistakes an empty error key or command argument
         # for an error. Derive display severity only from trusted envelope data.
-        severity = '{{if or .audit_error (eq .event_kind "audit.gap") (eq .event_kind "network.error")}}error{{else if eq .event_kind "network.deny"}}warn{{else}}info{{end}}'
-        stage = ' | json audit_error="data.error" | label_format detected_level=`'+severity+'` | label_format level="{{.detected_level}}"'
+        severity = (
+            '{{if or .audit_error (eq .event_kind "audit.gap") (eq .event_kind "network.error") '
+            '(eq .event_kind "cell.prepare_failed") (eq .event_kind "execution.failed") '
+            '(eq .verdict "failed") (eq .decision "error") '
+            '(and (eq .decision "result") (ne .verdict "200"))}}error'
+            '{{else if or (eq .event_kind "network.deny") (eq .decision "deny")}}warn{{else}}info{{end}}')
+        stage = (' | json audit_error="data.error", verdict="data.status", decision="data.decision"'
+                 ' | label_format detected_level=`'+severity+'` | label_format level="{{.detected_level}}"')
         query = query.replace(' | line_format ', stage+' | line_format ', 1) if ' | line_format ' in query else query+stage
     p = panel(pid, title, 'logs', rect, [target(query, lines=limit)], description)
     p['options'] = {'showTime': True, 'showLabels': False, 'showCommonLabels': False,
@@ -143,113 +154,194 @@ def logs(pid, title, rect, query, description, limit=100, trusted=True):
 
 def dashboard(uid, title, description):
     return {'uid': uid, 'title': title, 'description': description, 'schemaVersion': 41,
-            'version': 2, 'editable': False, 'tags': ['relayna-cell'], 'refresh': '15s',
+            'version': 3, 'editable': False, 'tags': ['relayna-cell'], 'refresh': '15s',
             'timezone': 'browser', 'time': {'from': 'now-1h', 'to': 'now'},
             'timepicker': {'refresh_intervals': ['5s', '15s', '30s', '1m', '5m']},
-            'links': [{'title': name, 'type': 'link', 'url': url, 'includeVars': True,
+            'links': [{'title': name, 'type': 'link', 'url': url, 'includeVars': keep_filter,
                        'keepTime': True, 'targetBlank': False, 'icon': 'dashboard'}
-                      for name, url in [('Overview', '/d/relayna-cell/relayna-cell'),
-                                        ('Investigate a Cell', '/d/relayna-cell-audit/relayna-cell-investigation')]],
-            'templating': {'list': [{'name': 'cell_id', 'type': 'textbox', 'label': 'Cell ID (regex)',
+                      for name, url, keep_filter in [
+                          ('Overview', '/d/relayna-cell/relayna-cell', True),
+                          ('Investigate', '/d/relayna-cell-audit/relayna-cell-investigation', True),
+                          ('All Cells', '/d/'+uid+'?var-cell_id=.%2A', False)]],
+            'templating': {'list': [{'name': 'cell_id', 'type': 'textbox', 'label': 'Cell ID or regex · .* for all',
                                     'current': {'text': '.*', 'value': '.*'}, 'query': '.*'}]},
             'panels': []}
 
 
+def execution_ids(query):
+    # Delivery of the final frame can fail after execution.finished. Preserve
+    # both events in logs, but count each execution once in the selected range.
+    return ('sum by (execution_id) (count_over_time(' + query +
+            ' | execution_id!="" | __error__="" [$__range]))')
+
+
+def outcome_series(ids, label):
+    return f'label_replace(count({ids}), "outcome", "{label}", "", "")'
+
+
+def recent(pid, title, y, query, template, columns, description, height=7):
+    # Only interpolate server-generated IDs, enums and integer exit codes into
+    # JSON. Free-form workload output and error details belong in the log panels.
+    p = panel(pid, title, 'table', (0, y, 24, height),
+              [target(query+' | line_format `'+template+'`', lines=100)], description)
+    p['transformations'] = [
+        {'id': 'extractFields', 'options': {'source': 'Line', 'format': 'json', 'replace': True, 'keepTime': True}},
+        # Replay can deliver the same record more than once. Keep one copy
+        # of each row, including time, without hiding separate outcomes.
+        {'id': 'groupBy', 'options': {'fields': {
+            name: {'operation': 'groupby', 'aggregations': []} for name in columns}}},
+        {'id': 'organize', 'options': {'indexByName': {name: idx for idx, name in enumerate(columns)}}},
+    ]
+    p['fieldConfig']['defaults'].update(custom={'align': 'auto', 'cellOptions': {'type': 'auto'}, 'inspect': False}, min=None)
+    p['fieldConfig']['overrides'] = [
+        {'matcher': {'id': 'byName', 'options': 'Time'}, 'properties': [
+            {'id': 'unit', 'value': 'dateTimeAsLocal'}, {'id': 'custom.width', 'value': 185}]},
+        {'matcher': {'id': 'byName', 'options': 'Cell'}, 'properties': [
+            {'id': 'custom.width', 'value': 335}, {'id': 'links', 'value': [{
+                'title': 'Investigate this Cell',
+                'url': '/d/relayna-cell-audit/relayna-cell-investigation?var-cell_id=${__value.raw}&from=${__from}&to=${__to}',
+                'targetBlank': False}]}]},
+        {'matcher': {'id': 'byName', 'options': columns[2]}, 'properties': [
+            {'id': 'custom.cellOptions', 'value': {'type': 'color-text'}},
+            {'id': 'mappings', 'value': [{'type': 'value', 'options': {
+                s: {'text': s.capitalize(), 'color': COLORS[s]}
+                for s in ['completed', 'exited', 'failed', 'deleted', 'interrupted']}}]}]},
+    ]
+    p['options'] = {'showHeader': True, 'cellHeight': 'sm', 'footer': {'show': False},
+                    'sortBy': [{'displayName': 'Time', 'desc': True}]}
+    return p
+
+
 requested = kind('control', 'cell.requested')
-completed = stream('control') + ' | event_kind=~"execution.finished|execution.failed"'
+prepared_failed = kind('control', 'cell.prepare_failed')
+tasks = kind('control', 'task.finished') + ' | json result="data.status", stage="data.stage"'
+completed = execution_ids(stream('control') + ' | event_kind=~"execution[.](finished|failed)"')
+failed = execution_ids(kind('control', 'execution.failed'))
 finished = kind('control', 'execution.finished') + ' | json code="data.exit_code"'
-success = finished + ' | code="0"'
-nonzero = finished + ' | code!="0"'
+success = execution_ids(finished+' | code="0"')+' unless '+failed
+nonzero = execution_ids(finished+' | code!="0"')+' unless '+failed
+executions = 'count('+completed+') or vector(0)'
+exit_p95 = ('quantile_over_time(0.95, '+kind('control', 'execution.finished')+' | json elapsed="data.duration_ms" | elapsed!=""'
+            ' | unwrap elapsed | __error__="" [$__range]) by ()')
+success_rate = '100 * (count('+success+') or vector(0)) / ('+executions+')'
+outcomes = ' or '.join([outcome_series(success, 'Exit 0'), outcome_series(nonzero, 'Non-zero exit'),
+                        outcome_series(failed, 'Execution error')])
 execs = kind('runtime', 'process.exec')
 denied = kind('network', 'network.deny')
+inference = kind('network', 'task.inference') + ' | json decision="data.decision", status="data.status"'
+inference_denied = inference+' | decision="deny"'
+inference_errors = inference+' | decision="error" or (decision="result" and status!="200")'
 gaps = kind('control', 'audit.gap')
-cell_end = kind('control', 'cell.finished') + ' | json state="data.state", code="data.exit_code", error="data.error"'
-default_scope = 'For the selected time range and Cell filter. Counts reflect events received by Loki, not current live state.'
-window_note = 'Events in each displayed interval; the interval adapts to the time range. Missing buckets indicate no matching records, not a service-health guarantee.'
+cell_end = (stream('control')+' | event_kind=~"cell[.](finished|prepare_failed|interrupted)"'
+            ' | json state="data.state", code="data.exit_code", reason="data.reason"'
+            ' | label_format state=`{{if eq .event_kind "cell.prepare_failed"}}failed'
+            '{{else if eq .event_kind "cell.interrupted"}}interrupted{{else}}{{.state}}{{end}}`')
+attention = (stream()+' | source=~"control|network"'
+             ' | json destination="data.destination", reason="data.reason", error="data.error",'
+             ' stage="data.stage", status="data.status", decision="data.decision"'
+             ' | event_kind=~"network[.](deny|error)|audit[.]gap|execution[.]failed|cell[.](prepare_failed|cleanup_failed)"'
+             ' or (event_kind="task.finished" and status="failed")'
+             ' or (event_kind="task.inference" and (decision=~"deny|error" or (decision="result" and status!="200")))'
+             ' | line_format `{{.event_kind}}  {{.decision}} {{.status}} {{.stage}} {{.reason}} {{.destination}} {{.error}}  cell={{.cell_id}}`')
+network = (stream('network')+' | json destination="data.destination", method="data.method", ip="data.ip", reason="data.reason",'
+           ' decision="data.decision", status="data.status"'
+           ' | line_format `{{if eq .event_kind "task.inference"}}Inference  {{.decision | upper}}'
+           '{{if .status}}  HTTP {{.status}}{{end}}{{else}}{{.event_kind}}  {{.method}} {{.destination}}'
+           '{{if .ip}}  ip={{.ip}}{{end}}{{end}}  {{.reason}}`')
+output = stream('workload')+' | json text="data.text", channel="data.stream" | line_format `{{.channel}}  {{.text}}`'
+default_scope = 'Counts reflect the selected Cell filter and time range in Loki.'
+window_note = 'Interval counts can lag the latest events by one bucket. Use the tables for recent activity.'
+execution_note = 'Distinct API execution IDs, including file transfers. Delivery failures take precedence over exit codes within this time range.'
+task_note = 'Only SDK attempts with a recorded final verdict appear. A command exit or Cell deletion alone cannot determine task success.'
 
-overview = dashboard('relayna-cell', 'Relayna Cell', 'Activity, execution outcomes and enforcement from the Loki audit projection. Integration-test traffic and expected restriction failures are included. CPU/memory utilization and live-state gauges require separate telemetry.')
-overview['panels'] = [
-    stat(1, 'Cells requested', 0, unique(requested, 'cell_id')+' or vector(0)', 'blue', default_scope+' Distinct Cell IDs with a cell.requested record.'),
-    stat(2, 'API executions completed', 4, count(completed), '#008a8a', default_scope+' Includes command and file-transfer helper executions that finished or failed.'),
-    stat(3, 'API execution success', 8, '100 * ('+count(success)+') / ('+count(completed)+')', 'green', 'Exit-code-zero executions / all finished or failed API executions. Includes workspace helpers. No value when there are no completed executions.', 'percent'),
-    stat(4, 'Process exec events', 12, count(execs), 'purple', default_scope+' Successful exec transitions observed by SecCheck; initial container starts and clone events are separate.'),
-    stat(5, 'Network denials', 16, count(denied), 'orange', default_scope+' Proxy-denied destinations. Intentional restriction tests are included.'),
-    stat(6, 'Audit gap reports', 20, count(gaps), 'green', default_scope+' Zero means no gap reports were received; it does not prove complete coverage.', alarm=True),
-    timeseries(10, 'Audit activity over time', (0, 4, 16, 8), [target(bucket(stream(), 'source'), '{{source}}')],
+
+def last_event():
+    query = ('max(max_over_time('+stream()+' | label_format stampms=`{{ __timestamp__ | unixEpochMillis }}`'
+             ' | unwrap stampms | __error__="" [$__range]))')
+    p = stat(18, 'Latest matching event', 16, 0, query, 'text',
+             'Time of the newest matching record in Loki. If empty, widen the range or choose All Cells. Check delivery separately.',
+             unit='dateTimeAsLocal')
+    p['fieldConfig']['defaults']['noValue'] = 'No events in range'
+    return p
+
+
+def task_panels(investigation=False):
+    return [
+        stat(7, 'SDK tasks completed', 0, 0, unique(tasks+' | result="completed"', 'cell_id')+' or vector(0)',
+             'blue', task_note),
+        stat(8, 'SDK tasks failed', 8, 0, unique(tasks+' | result="failed"', 'cell_id')+' or vector(0)',
+             'red', task_note, alarm=True),
+        last_event(),
+        stat(9, 'Preparation failures', 0, 3, unique(prepared_failed, 'cell_id')+' or vector(0)',
+             'red', 'All Cells that failed during preparation. SDK preparation failures also appear in the failed task count.', alarm=True),
+        stat(17, 'Inference denials', 8, 3, count(inference_denied), 'orange',
+             'SDK inference requests denied locally. Gateway rejections appear as inference errors.', alarm=True),
+        stat(19, 'Inference errors', 16, 3, count(inference_errors), 'red',
+             'Inference errors and non-200 gateway results. See network decisions for status and reason.', alarm=True),
+        recent(25, 'SDK task results' if investigation else 'SDK task results · open a Cell to investigate', 6, tasks,
+               '{"Cell":"{{.cell_id}}","Result":"{{.result}}","Stage":"{{.stage}}"}',
+               ['Time', 'Cell', 'Result', 'Stage'], 'Latest 100 verdict records. '+task_note, height=7 if investigation else 9),
+    ]
+
+
+overview = dashboard('relayna-cell', 'Relayna Cell', 'Task results, execution outcomes and policy decisions from Loki. Choose All Cells or widen the time range if there are no matches. These historical records include integration tests.')
+overview['panels'] = task_panels() + [
+    stat(1, 'Cells requested', 0, 15, unique(requested, 'cell_id')+' or vector(0)', 'blue', default_scope+' Distinct Cell IDs with a cell.requested record.'),
+    stat(2, 'API executions', 8, 15, executions, '#008a8a', execution_note),
+    stat(3, 'API execution success', 16, 15, success_rate, 'text', 'Share with a zero exit and no execution failure. '+execution_note, 'percent'),
+    stat(4, 'Process exec events', 0, 18, count(execs), 'purple', 'Successful exec transitions observed by SecCheck. Initial container starts and clone events are separate.'),
+    stat(5, 'Destination denials', 8, 18, count(denied), 'orange', 'Proxy-denied network destinations. Intentional restriction tests are included.', alarm=True),
+    stat(6, 'Audit gap reports', 16, 18, count(gaps), 'red', 'Zero means no gap reports were received. Check delivery separately.', alarm=True),
+    recent(20, 'Cell lifecycle · open a Cell to investigate', 21, cell_end,
+           '{"Cell":"{{.cell_id}}","State":"{{.state}}","Exit code":{{if eq .state "exited"}}{{.code}}{{else}}null{{end}},'
+           '"Reason":"{{if eq .event_kind "cell.prepare_failed"}}prepare · {{.reason}}{{end}}"}',
+           ['Time', 'Cell', 'State', 'Exit code', 'Reason'],
+           'Latest 100 lifecycle outcomes including preparation failures and interruptions. Exit code is shown only on exit. A deleted Cell can have a failed task.'),
+    logs(21, 'Failures, denials and audit gaps', (0, 28, 24, 8), attention,
+         'Latest 100 exceptions. A task and the event that caused its failure may both appear. Expand a record for details.'),
+    timeseries(10, 'Audit activity over time', (0, 36, 16, 8), [target(bucket(stream(), 'source'), '{{source}}')],
                ['control', 'runtime', 'network', 'workload'], window_note+' Runtime activity includes process clones and exits.', True),
-    pie(11, 'Cell outcomes', (16, 4, 8, 8), unique(cell_end, group='state'), '{{state}}',
-        ['exited', 'failed', 'deleted', 'interrupted'], 'State recorded in cell.finished, deduplicated by event ID. Deleted means the Cell was stopped by deletion. Exited describes lifecycle, not necessarily a zero process exit code. Preparation failures have no finished event.'),
-    timeseries(12, 'API execution outcomes', (0, 12, 12, 8), [
-        target(bucket(success), 'Exit 0'), target(bucket(nonzero), 'Non-zero exit', ref='B'),
-        target(bucket(kind('control', 'execution.failed')), 'Execution error', ref='C')],
-        ['Exit 0', 'Non-zero exit', 'Execution error'], window_note+' Non-zero exits can be expected restriction-test results.', True),
-    timeseries(13, 'Network decisions over time', (12, 12, 12, 8), [
+    pie(11, 'Cell lifecycle states', (16, 36, 8, 8), unique(cell_end, group='state'), '{{state}}',
+        ['exited', 'failed', 'deleted', 'interrupted'], 'Completion, interruption and preparation failure records. A deletion or exit does not determine the task verdict.'),
+    pie(12, 'API execution outcomes', (0, 44, 8, 8), outcomes, '{{outcome}}',
+        ['Exit 0', 'Non-zero exit', 'Execution error'], execution_note),
+    timeseries(13, 'Destination decisions over time', (8, 44, 16, 8), [
         target(bucket(kind('network', 'network.allow')), 'Allowed'),
         target(bucket(denied), 'Denied', ref='B'), target(bucket(kind('network', 'network.error')), 'Error', ref='C')],
-        ['Allowed', 'Denied', 'Error'], window_note+' Allowed is an authorization decision, not proof of a completed upstream connection.', True),
-    bars(14, 'Most executed binaries', (0, 20, 9, 7),
+        ['Allowed', 'Denied', 'Error'], window_note+' Allowed is an authorization decision. Inference decisions have separate totals.', True),
+    bars(14, 'Most executed binaries', (0, 52, 9, 7),
          'topk(6, '+unique(execs+' | json binary="data.binary_path" | binary!=""', group='binary')+')', '{{binary}}',
          'Successful process.exec events, deduplicated by event ID. Shows up to six binary paths.', 'purple'),
-    bars(15, 'Most requested destinations', (9, 20, 8, 7),
+    bars(15, 'Most requested destinations', (9, 52, 8, 7),
          'topk(6, '+unique(stream('network')+' | event_kind=~"network.allow|network.deny|network.error" | json destination="data.destination"', group='destination')+')', '{{destination}}',
          'All proxy decisions grouped by destination, including allowed, denied and lookup-error records.', 'orange'),
-    pie(16, 'Workload modes', (17, 20, 7, 7), unique(requested+' | json mode="data.mode"', 'cell_id', 'mode'), '{{mode}}',
-        ['session', 'agent'], 'Distinct requested Cells by mode. Session: delegated commands. Agent: the entire workload runs inside Cell.'),
+    pie(16, 'Workload modes', (17, 52, 7, 7), unique(requested+' | json mode="data.mode"', 'cell_id', 'mode'), '{{mode}}',
+        ['session', 'agent'], 'Distinct requested Cells by mode. Session delegates commands. Agent runs the entire workload inside Cell.'),
+    logs(22, 'Recent workload output', (0, 59, 24, 9), output, 'Workload-provided text. Expand a line to see its Cell and execution IDs.', trusted=False),
 ]
 
-table = panel(20, 'Recent Cell outcomes · click a Cell to investigate', 'table', (0, 27, 24, 9),
-              [target(cell_end+' | line_format `{"Cell":"{{.cell_id}}","State":"{{.state}}","Exit code":{{if eq .state "exited"}}{{.code}}{{else}}null{{end}}}`', lines=100)],
-              'Latest 100 cell.finished records. Exit code is shown only for the exited state; deletion and timeout defaults are not process success. Outcome is at finish time; later deletion does not rewrite this historical event. Open the Cell link for process and command evidence.')
-table['transformations'] = [
-    {'id': 'extractFields', 'options': {'source': 'Line', 'format': 'json', 'replace': True, 'keepTime': True}},
-    {'id': 'organize', 'options': {'indexByName': {'Time': 0, 'Cell': 1, 'State': 2, 'Exit code': 3}}},
-]
-table['fieldConfig']['defaults'].update(custom={'align': 'auto', 'cellOptions': {'type': 'auto'}, 'inspect': False}, min=None)
-table['fieldConfig']['overrides'] = [
-    {'matcher': {'id': 'byName', 'options': 'Time'}, 'properties': [{'id': 'unit', 'value': 'dateTimeAsLocal'}, {'id': 'custom.width', 'value': 185}]},
-    {'matcher': {'id': 'byName', 'options': 'Cell'}, 'properties': [{'id': 'custom.width', 'value': 335}, {'id': 'links', 'value': [
-        {'title': 'Investigate this Cell', 'url': '/d/relayna-cell-audit/relayna-cell-investigation?var-cell_id=${__value.raw}&from=${__from}&to=${__to}', 'targetBlank': False}]}]},
-    {'matcher': {'id': 'byName', 'options': 'State'}, 'properties': [
-        {'id': 'custom.cellOptions', 'value': {'type': 'color-text'}},
-        {'id': 'mappings', 'value': [{'type': 'value', 'options': {s: {'text': s.capitalize(), 'color': COLORS[s]} for s in ['exited','failed','deleted','interrupted']}}]}]},
-]
-table['options'] = {'showHeader': True, 'cellHeight': 'sm', 'footer': {'show': False},
-                    'sortBy': [{'displayName': 'Time', 'desc': True}]}
-overview['panels'].append(table)
-attention = stream()+' | event_kind=~"network.deny|audit.gap|execution.failed|cell.cleanup_failed" | json destination="data.destination", reason="data.reason", error="data.error" | line_format `{{.event_kind}}  cell={{.cell_id}}  {{.destination}} {{.reason}}{{.error}}`'
-output = stream('workload')+' | json text="data.text", channel="data.stream" | line_format `{{.channel}}  {{.text}}`'
-overview['panels'] += [
-    logs(21, 'Denials and audit exceptions', (0, 36, 12, 9), attention, 'Latest 100 denials, execution errors, cleanup failures and audit-gap reports. Expand a line for its original fields.'),
-    logs(22, 'Recent workload output', (12, 36, 12, 9), output, 'Workload-provided text, not trusted evidence of policy enforcement. Includes contained SDK messages. Expand a line to see its Cell and execution IDs.', trusted=False),
-]
-
-# Keep full metric names readable with Grafana's navigation drawer open.
-for p in overview['panels']:
-    if p['type'] == 'stat':
-        index = p['id'] - 1
-        p['gridPos'].update(x=(index % 3)*8, y=(index // 3)*3, w=8, h=3)
-        p['options']['text'] = {'valueSize': 40}
-    else:
-        p['gridPos']['y'] += 2
-
-audit = dashboard('relayna-cell-audit', 'Relayna Cell · Investigation', 'Inspect a Cell using the shared Cell ID and time filters. Readable logs retain expandable original fields; raw JSON is available in the collapsed final section.')
-audit['panels'] = [
-    stat(1, 'API executions', 0, count(completed), '#008a8a', default_scope+' Finished or failed API executions, including workspace helpers.', width=6),
-    stat(2, 'Process exec events', 6, count(execs), 'purple', default_scope, width=6),
-    stat(3, 'Network denials', 12, count(denied), 'orange', default_scope, width=6),
-    stat(4, 'Workload log records', 18, count(kind('workload', 'output')), 'blue', 'Journal output chunks, not lines, tool calls or tokens.', width=6),
-    timeseries(10, 'Cell activity', (0, 4, 16, 7), [target(bucket(stream(), 'source'), '{{source}}')],
+audit = dashboard('relayna-cell-audit', 'Relayna Cell · Investigation', 'Select a Cell using a table link or enter a Cell ID. Choose All Cells to clear the filter. Raw JSON is available in the collapsed final section.')
+audit['panels'] = task_panels(investigation=True) + [
+    logs(23, 'Network decisions · destination and inference', (0, 13, 24, 7), network,
+         'Inference decisions include local denials and gateway status when available. Direct socket observations remain in raw runtime events.'),
+    stat(1, 'API executions', 0, 20, executions, '#008a8a', execution_note, width=6),
+    stat(5, 'API exit time · p95', 6, 20, exit_p95, 'blue',
+         '95th percentile across received execution.finished records with duration, including replays. Older records without timing are excluded.',
+         unit='ms', width=6),
+    stat(2, 'Process exec events', 12, 20, count(execs), 'purple', default_scope, width=6),
+    stat(3, 'Destination denials', 18, 20, count(denied), 'orange', 'Proxy-denied destinations in this selection.', alarm=True, width=6),
+    logs(20, 'Lifecycle', (0, 23, 12, 10), stream('control')+' | event_kind=~"cell.*|audit.gap" | json state="data.state", mode="data.mode", image="data.image", error="data.error", reason="data.reason" | line_format `{{.event_kind}}  {{if .state}}state={{.state}} {{end}}{{if .mode}}mode={{.mode}} {{end}}{{.image}} {{.reason}} {{.error}}`', 'Cell admission, preparation, completion, deletion and audit gaps. Select a Cell ID to isolate one lifecycle.'),
+    logs(21, 'API commands and results', (12, 23, 12, 10), stream('control')+' | event_kind=~"execution.*" | json command="data.command", code="data.exit_code", elapsed="data.duration_ms", error="data.error" | line_format `{{.event_kind}}  {{if .code}}exit={{.code}} {{end}}{{if .elapsed}}{{.elapsed}} ms {{end}}{{.error}} {{.command}} exec={{.execution_id}}`', 'Commands submitted through the API and their results. Includes workspace file helpers. Contained-agent child commands appear in Observed processes.'),
+    logs(22, 'Observed processes', (0, 33, 24, 8), stream('runtime')+' | event_kind=~"container.start|process.exec|process.exit" | json pid="data.context_data.thread_group_id", binary="data.binary_path", argv="data.argv", args="data.args", status="data.exit_status" | line_format `{{.event_kind}}  pid={{.pid}}  {{.binary}} {{.argv}}{{.args}}{{if .status}} status={{.status}}{{end}}`', 'Runtime observation of starts, exec transitions and exits. Clone noise is hidden here. Exit status is the runtime wait status.'),
+    stat(4, 'Workload log records', 0, 41, count(kind('workload', 'output')), 'blue', 'Journal output chunks, independent of line breaks or tokens.'),
+    logs(24, 'Workload output · stdout and stderr', (8, 41, 16, 11), output, 'Untrusted workload output. Expand a line to correlate Cell and execution IDs.', 300, trusted=False),
+    pie(11, 'Evidence sources', (0, 44, 8, 8), 'sum by (source)(count_over_time('+stream()+' | keep source [$__range]))', '{{source}}',
+        ['control', 'runtime', 'network', 'workload'], 'Received record counts by producer. Workload content is self-reported.'),
+    timeseries(10, 'Cell activity', (0, 52, 24, 7), [target(bucket(stream(), 'source'), '{{source}}')],
                ['control', 'runtime', 'network', 'workload'], window_note, True),
-    pie(11, 'Evidence sources', (16, 4, 8, 7), 'sum by (source)(count_over_time('+stream()+' | keep source [$__range]))', '{{source}}',
-        ['control', 'runtime', 'network', 'workload'], 'Received record counts by producer. Workload content is self-reported; control, network and runtime are separate trusted producers.'),
-    logs(20, 'Lifecycle', (0, 11, 12, 10), stream('control')+' | event_kind=~"cell.*|audit.gap" | json state="data.state", mode="data.mode", image="data.image", error="data.error" | line_format `{{.event_kind}}  {{if .state}}state={{.state}} {{end}}{{if .mode}}mode={{.mode}} {{end}}{{.image}} {{.error}}`', 'Cell admission, preparation, completion, deletion and audit gaps. Select a Cell ID to isolate one lifecycle.'),
-    logs(21, 'API commands and results', (12, 11, 12, 10), stream('control')+' | event_kind=~"execution.*" | json command="data.command", code="data.exit_code", error="data.error" | line_format `{{.event_kind}}  exec={{.execution_id}}  {{.command}}{{if .code}} exit={{.code}}{{end}} {{.error}}`', 'Commands submitted through the API and their results. Includes workspace file helpers. Contained-agent child commands appear in Observed processes.'),
-    logs(22, 'Observed processes', (0, 21, 12, 11), stream('runtime')+' | event_kind=~"container.start|process.exec|process.exit" | json pid="data.context_data.thread_group_id", binary="data.binary_path", argv="data.argv", args="data.args", status="data.exit_status" | line_format `{{.event_kind}}  pid={{.pid}}  {{.binary}} {{.argv}}{{.args}}{{if .status}} status={{.status}}{{end}}`', 'Runtime observation of starts, exec transitions and exits. Clone noise is hidden here; the raw event view includes it. Exit status is the runtime wait status, not the API exit code.'),
-    logs(23, 'Network decisions', (12, 21, 12, 11), stream('network')+' | json destination="data.destination", method="data.method", ip="data.ip", reason="data.reason" | line_format `{{.event_kind}}  {{.method}} {{.destination}}  {{if .ip}}ip={{.ip}}{{end}} {{.reason}}`', 'Proxy authorization decisions for the selected Cells. Direct socket observations remain in raw runtime events.'),
-    logs(24, 'Workload output · stdout and stderr', (0, 32, 24, 11), output, 'Untrusted workload output. Contained OpenAI Agents SDK events are visible here. Expand a line to correlate Cell and execution IDs.', 300, trusted=False),
     {'id': 30, 'type': 'row', 'title': 'Raw audit events · full JSON', 'collapsed': True,
-     'gridPos': {'x': 0, 'y': 43, 'w': 24, 'h': 1}, 'panels': [
-         logs(31, 'Raw audit events', (0, 44, 24, 14), stream(), 'Original event envelopes, including process clones and syscall records. Latest 500 records in the selected range.', 500, trusted=False)]},
+     'gridPos': {'x': 0, 'y': 59, 'w': 24, 'h': 1}, 'panels': [
+         logs(31, 'Raw audit events', (0, 60, 24, 14), stream(), 'Original event envelopes, including process clones and syscall records. Latest 500 records in the selected range.', 500, trusted=False)]},
 ]
 
 DEST.mkdir(parents=True, exist_ok=True)
