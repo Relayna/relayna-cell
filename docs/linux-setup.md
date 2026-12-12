@@ -3,7 +3,7 @@
 Prepare the [required infrastructure](#supported-profiles-and-prerequisites) below, then run these commands **on the target Linux machine**:
 
 ```bash
-git clone https://github.com/sarattha/relayna-cell.git
+git clone https://github.com/Relayna/relayna-cell.git
 cd relayna-cell
 sudo bash scripts/setup-linux.sh
 ```
@@ -56,13 +56,15 @@ sudo bash scripts/setup-linux.sh --engine docker --inference none \
   --bin-dir /srv/cell-binaries
 ```
 
-Noninteractive use requires both engine flags. The binary directory must contain native `cell`, `cell-init`, and `cell-server` ELF binaries. `--model` is an Ollama model tag, a local GGUF path for llama.cpp, or a public Hugging Face model repository for vLLM/SGLang. Models are downloaded by trusted infrastructure; Cells themselves remain subject to the network policy.
+Noninteractive use requires both engine flags. `--model` is an Ollama model tag, a local GGUF path for llama.cpp, or a public Hugging Face model repository for vLLM/SGLang. Models are downloaded by trusted infrastructure; Cells themselves remain subject to the network policy.
+
+For `--bin-dir`, use the `bin` directory from a [verified release archive](standalone-packaging.md) matching your checkout and CPU architecture. Setup checks the ELF headers of `cell`, `cell-init`, `cell-server`, and `cell-task`. Older directories with only the first three binaries work with a warning if no launcher is installed. If a launcher is already installed, preflight stops to avoid leaving a stale copy. Supply a matching `cell-task` or omit `--bin-dir` to build all four.
 
 A successful `--check` ends with `All prerequisites green. Check only: nothing installed.` Run the full command without `--check` to install. A successful installation ends with `Relayna Cell is ready.` after the completion checks below. If a prerequisite is missing, install or configure it yourself and repeat the preflight with your chosen engine and inference flags.
 
 ## What setup installs
 
-- Cell CLI, init, and server under `/opt/relayna-cell/bin`, with `/usr/local/bin/cell` as a launcher.
+- Cell CLI, init, server, and SDK task launcher under `/opt/relayna-cell/bin`, with `/usr/local/bin/cell` as a CLI wrapper. Run `/opt/relayna-cell/bin/cell-task --help` for launcher options.
 - SHA-512-verified gVisor release `20261102.0`, including adjacent runtime sidecars; a dedicated `runsc-cell` wrapper selects systrap and the SecCheck configuration.
 - Docker runtime registration, preserving unrelated daemon settings and backing up changed configuration, or a native Podman runtime path.
 - Host network guard: only the Cell egress proxy is reachable from Cell bridges. Direct forwarding and IPv6 egress are blocked.
@@ -109,6 +111,6 @@ If setup fails, it exits nonzero and leaves logs and persistent data for diagnos
 
 ## Validation limits
 
-On 2026-11-09, separate Ubuntu 24.04 ARM64 VMs passed real installation checks with Docker/Ollama and Podman/llama.cpp, including inference from a Cell, model-management denial, direct/proxied internet denial, audit delivery, and both dashboards. Reinstallation and checks after a VM reboot also passed. The Docker path built the binaries inside its builder container; the Podman path also exercised prebuilt binaries. Missing-engine and missing-GPU preflights stopped before image pulls. Eight host-safe regression checks cover selection, hash rejection, resource ownership, config backups, and disabling previously configured inference. x86_64 and actual NVIDIA GPU execution remain unverified in this environment.
+On 2026-11-09, separate Ubuntu 24.04 ARM64 VMs passed real installation checks with Docker/Ollama and Podman/llama.cpp, including inference from a Cell, model-management denial, direct/proxied internet denial, audit delivery, and both dashboards. Reinstallation and checks after a VM reboot also passed. The Docker path built the binaries inside its builder container; the Podman path also exercised prebuilt binaries. Missing-engine and missing-GPU preflights stopped before image pulls. Host-safe regression checks cover selection, binary validation and installation, legacy bundles, hash rejection, resource ownership, config backups, and disabling previously configured inference. x86_64 and actual NVIDIA GPU execution remain unverified in this environment.
 
 The security model is still the development MVP's: trusted host administrator and container engine, asynchronous runtime audit, and the documented silent trace-session removal gap. Installer smoke checks do not prove resistance to every sandbox escape. GPU runtime validation requires real NVIDIA hardware; CPU-only VM tests cannot establish vLLM/SGLang GPU behavior.

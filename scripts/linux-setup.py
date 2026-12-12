@@ -22,6 +22,8 @@ _spec.loader.exec_module(services)
 ROOT = Path('/opt/relayna-cell')
 ETC = Path('/etc/relayna-cell')
 SOURCE = Path(__file__).resolve().parent.parent
+CORE_BINARIES = ('cell', 'cell-init', 'cell-server')
+BINARIES = CORE_BINARIES + ('cell-task',)
 GVISOR = '20261102.0'
 CHECKSUMS = {
     'x86_64': '3c400f72be459b57b99b1c4f69be96bcd67eef3caf2078e595fc98e688b6b9a3af7802646b3dde7da8a9aba96d34f86be303e0430c7868ab2d13becdd403c0c1',
@@ -62,6 +64,42 @@ def download(url, path, digest, algorithm='sha256'):
         '--retry', '3', '--connect-timeout', '20', '--output', path, url)
     if file_hash(path, algorithm) != digest:
         raise RuntimeError('Download checksum mismatch: '+str(path))
+
+
+def check_binaries(bin_dir, test):
+    if not bin_dir:
+        return BINARIES
+    binaries = Path(bin_dir)
+    names = BINARIES
+    if not os.path.lexists(binaries/'cell-task'):
+        names = CORE_BINARIES
+        if os.path.lexists(ROOT/'bin/cell-task'):
+            test('Existing cell-task needs a matching update', False,
+                 'include cell-task in --bin-dir or omit --bin-dir to build all four binaries')
+        else:
+            print('[WARN] Legacy --bin-dir has no cell-task. Task launcher will be unavailable.')
+    machine = 183 if platform.machine() == 'aarch64' else 62
+    for name in names:
+        path = binaries/name
+        head = b''
+        if path.is_file():
+            with path.open('rb') as f:
+                head = f.read(64)
+        test('Native Linux binary: '+name,
+             len(head) == 64 and head[:6] == b'\x7fELF\x02\x01' and
+             int.from_bytes(head[16:18], 'little') in (2, 3) and
+             int.from_bytes(head[18:20], 'little') == machine)
+    return names
+
+
+def install_binaries(binaries, names):
+    (ROOT/'bin').mkdir(parents=True, exist_ok=True)
+    for name in names:
+        target = ROOT/'bin'/name
+        staged = target.with_suffix('.new')
+        shutil.copy2(binaries/name, staged)
+        staged.chmod(0o755)
+        staged.replace(target)
 
 
 def preflight(args, engine):
@@ -128,12 +166,7 @@ def preflight(args, engine):
         elif args.engine == 'podman' and shutil.which('nvidia-ctk'):
             r = run('nvidia-ctk', 'cdi', 'list', capture=True, check=False)
             test('Podman NVIDIA CDI devices configured', r.returncode == 0 and 'nvidia.com/gpu=' in r.stdout)
-    if args.bin_dir:
-        machine = 183 if platform.machine() == 'aarch64' else 62
-        for name in ('cell', 'cell-init', 'cell-server'):
-            path = Path(args.bin_dir)/name
-            head = path.read_bytes()[:20] if path.is_file() else b''
-            test('Native Linux binary: '+name, head[:4] == b'\x7fELF' and len(head) >= 20 and int.from_bytes(head[18:20], 'little') == machine)
+    names = check_binaries(args.bin_dir, test)
     if args.inference == 'llama.cpp' and args.model:
         path = Path(args.model)
         with path.open('rb') if path.is_file() else open(os.devnull, 'rb') as f:
@@ -164,9 +197,10 @@ def preflight(args, engine):
               'Podman: https://podman.io/docs/installation\n'
               'NVIDIA: https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html')
         raise SystemExit(1)
+    return names
 
 
-def install(args, engine):
+def install(args, engine, names):
     import fcntl
     lock = open('/run/relayna-cell-setup.lock', 'w')
     fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -191,8 +225,8 @@ def install(args, engine):
             binaries.mkdir()
             engine.run('run', '--rm', '-e', 'CGO_ENABLED=0', '-e', 'GOTOOLCHAIN=local',
                        '-v', str(SOURCE)+':/src:ro', '-v', str(binaries)+':/out', '-w', '/src',
-                       images['builder'], 'sh', '-ec',
-                       'for name in cell cell-init cell-server; do go build -trimpath -o /out/$name ./cmd/$name; done')
+                       images['builder'], 'go', 'build', '-trimpath', '-o', '/out/',
+                       *('./cmd/'+name for name in names))
         archive = stage/'gvisor.tar.zstd'
         download(f'https://storage.googleapis.com/gvisor/releases/release/{GVISOR}/{platform.machine()}/gvisor.tar.zstd',
                  archive, CHECKSUMS[platform.machine()], 'sha512')
@@ -213,12 +247,7 @@ def install(args, engine):
             if SOURCE/directory != ROOT/directory:
                 shutil.copytree(SOURCE/directory, ROOT/directory, dirs_exist_ok=True,
                                 ignore=shutil.ignore_patterns('._*', '__pycache__', '*.pyc'))
-        for name in ('cell', 'cell-init', 'cell-server'):
-            target = ROOT/'bin'/name
-            target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(binaries/name, target.with_suffix('.new'))
-            target.with_suffix('.new').chmod(0o755)
-            target.with_suffix('.new').replace(target)
+        install_binaries(binaries, names)
         runtime_target = ROOT/'runtime'/GVISOR
         if not runtime_target.exists():
             shutil.copytree(runtime, runtime_target)
@@ -294,6 +323,8 @@ WantedBy=multi-user.target
           '  Remote access: ssh -L 3000:127.0.0.1:3000 USER@LINUX_HOST\n'
           '  Settings: /etc/relayna-cell/setup.json\n'
           '  Services: cell-server.service, relayna-infrastructure.service')
+    if 'cell-task' in names:
+        print('  Task launcher: /opt/relayna-cell/bin/cell-task --help')
     if args.inference != 'none':
         print('  Model endpoint/settings: /etc/relayna-cell/inference.json\n'
               '  Create a model-enabled Cell: sudo cell create -f /etc/relayna-cell/model-cell.json')
@@ -309,9 +340,9 @@ if __name__ == '__main__':
     args = parser.parse_args()
     try:
         engine = services.Engine(args.engine)
-        preflight(args, engine)
+        names = preflight(args, engine)
         if args.check == '0':
-            install(args, engine)
+            install(args, engine, names)
         else:
             print('\nAll prerequisites green. Check only: nothing installed.')
     except (OSError, ValueError, RuntimeError, subprocess.CalledProcessError) as error:

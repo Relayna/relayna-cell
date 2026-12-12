@@ -10,7 +10,8 @@ Without options, asks for container engine, inference engine and model.
   --engine docker|podman              Rootful local engine (must be installed)
   --inference ollama|llama.cpp|vllm|sglang|none
   --model NAME                       Ollama tag, Hugging Face repo, or GGUF path
-  --bin-dir DIRECTORY                Use prebuilt native Linux Cell binaries
+  --bin-dir DIRECTORY                Use native Linux cell, cell-init, cell-server
+                                     and cell-task (optional for legacy bundles)
   --check                            Read-only prerequisite checks; no downloads
   --help
 
