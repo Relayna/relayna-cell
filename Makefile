@@ -23,6 +23,7 @@ build-linux:
 	CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -o bin/linux-arm64/cell ./cmd/cell
 	CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -o bin/linux-arm64/cell-init ./cmd/cell-init
 	CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -o bin/linux-arm64/cell-server ./cmd/cell-server
+	CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -o bin/linux-arm64/cell-task ./cmd/cell-task
 vm-up:
 	limactl start --tty=false --name=$(VM) deploy/lima/cell.yaml
 install: build build-linux

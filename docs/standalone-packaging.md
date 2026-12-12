@@ -27,13 +27,13 @@ tar -xzf relayna-cell-linux-arm64.tar.gz
 
 For a fresh VM, check out the same tag or commit as the bundle and prepare
 the host by following the [Linux setup guide](linux-setup.md). Run the setup
-scripts from that checkout with the extracted binaries.
+scripts from that checkout with the extracted binaries. Setup installs all
+four binaries, including the SDK task launcher, under `/opt/relayna-cell/bin`.
 
 ```sh
 sudo bash scripts/setup-linux.sh --engine docker --inference none \
   --bin-dir /absolute/path/to/relayna-cell-linux-arm64/bin
-sudo install -m 0755 /absolute/path/to/relayna-cell-linux-arm64/bin/cell-task \
-  /opt/relayna-cell/bin/cell-task
+/opt/relayna-cell/bin/cell-task --help
 sudo /opt/relayna-cell/bin/cell health
 ```
 
@@ -61,7 +61,7 @@ systemd unit, the gVisor trace configuration, and both SDK example images'
 build inputs. Verify the archive with `sha256sum -c` or `shasum -a 256 -c`.
 The VM still needs a configured rootful Docker or Podman runtime, gVisor, and
 Cell's host network guard. Follow the matching [Linux setup guide](linux-setup.md)
-before installing the binaries beneath `/opt/relayna-cell/bin`. Run the server
+and pass the extracted `bin` directory to `--bin-dir` as shown above. Run the server
 on that dedicated host and use the operator socket for task launch.
 
 The optional launcher container packages only the `cell-task` client. Build
