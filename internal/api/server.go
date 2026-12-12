@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/sarattha/relayna-cell/internal/audit"
 	"github.com/sarattha/relayna-cell/internal/engine"
 	"github.com/sarattha/relayna-cell/pkg/cell"
 )
@@ -41,18 +42,15 @@ func Handler(m *engine.Manager) http.Handler {
 		w.WriteHeader(201)
 		write(w, c)
 	})
-	mux.HandleFunc("GET /v1alpha1/cells", func(w http.ResponseWriter, r *http.Request) {
-		cs, e := m.List()
-		if e != nil {
-			failure(w, e, 500)
-			return
-		}
-		write(w, cs)
-	})
+	mux.HandleFunc("GET /v1alpha1/cells", listCells(m))
 	mux.HandleFunc("GET /v1alpha1/cells/{id}", func(w http.ResponseWriter, r *http.Request) {
 		c, e := m.Get(r.PathValue("id"))
 		if e != nil {
-			failure(w, e, 404)
+			if errors.Is(e, audit.ErrCellNotFound) {
+				failure(w, e, http.StatusNotFound)
+			} else {
+				failure(w, e, http.StatusInternalServerError)
+			}
 			return
 		}
 		write(w, c)

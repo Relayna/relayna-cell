@@ -23,12 +23,13 @@ const segmentBytes int64 = 8 << 20
 var errJournalFull = errors.New("audit journal is full; archive old exports to release capacity")
 
 type Store struct {
-	mu          sync.Mutex
-	db          *sql.DB
-	dir         string
-	file        *os.File
-	size, total int64
-	fault       error
+	mu           sync.Mutex
+	db           *sql.DB
+	dir          string
+	file         *os.File
+	size, total  int64
+	fault        error
+	priorCellRow int64
 }
 
 func ID() string {
@@ -53,6 +54,16 @@ func Open(dir string) (*Store, error) {
 CREATE TABLE IF NOT EXISTS events(seq INTEGER PRIMARY KEY AUTOINCREMENT, body BLOB NOT NULL);
 CREATE TABLE IF NOT EXISTS cells(id TEXT PRIMARY KEY, body BLOB NOT NULL);`)
 	if err != nil {
+		db.Close()
+		return nil, err
+	}
+	if err = prepareIndexes(db); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("prepare audit indexes: %w", err)
+	}
+	// Cell rows are append-only, and Save updates existing rows in place.
+	// Only new rows can belong to this server's observer connections.
+	if err = db.QueryRow("SELECT coalesce(max(rowid),0) FROM cells").Scan(&s.priorCellRow); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -146,11 +157,21 @@ func (s *Store) Emit(cellID, execID, source, kind string, data any) error {
 	return err
 }
 
+// The unfiltered path uses the sequence primary key. An optional OR on the
+// Cell ID predicate would force SQLite to scan unrelated journal rows.
+const eventsByCell = `SELECT body FROM events WHERE ` + eventCellID + `=? AND seq>? ORDER BY seq LIMIT ?`
+
 func (s *Store) Events(cellID string, after int64, limit int) ([]cell.Event, error) {
 	if limit < 1 || limit > 1000 {
 		limit = 1000
 	}
-	rows, err := s.db.Query("SELECT body FROM events WHERE seq>? AND (?='' OR json_extract(body,'$.cell_id')=?) ORDER BY seq LIMIT ?", after, cellID, cellID, limit)
+	var rows *sql.Rows
+	var err error
+	if cellID == "" {
+		rows, err = s.db.Query("SELECT body FROM events WHERE seq>? ORDER BY seq LIMIT ?", after, limit)
+	} else {
+		rows, err = s.db.Query(eventsByCell, cellID, after, limit)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -177,26 +198,7 @@ func (s *Store) Save(c cell.Cell) error {
 	_, e = s.db.Exec("INSERT INTO cells(id,body) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET body=excluded.body", c.ID, b)
 	return e
 }
-func (s *Store) Cells() ([]cell.Cell, error) {
-	rows, e := s.db.Query("SELECT body FROM cells ORDER BY id")
-	if e != nil {
-		return nil, e
-	}
-	defer rows.Close()
-	out := []cell.Cell{}
-	for rows.Next() {
-		var b []byte
-		if e = rows.Scan(&b); e != nil {
-			return nil, e
-		}
-		var c cell.Cell
-		if e = json.Unmarshal(b, &c); e != nil {
-			return nil, e
-		}
-		out = append(out, c)
-	}
-	return out, rows.Err()
-}
+
 func (s *Store) Healthy() error { s.mu.Lock(); defer s.mu.Unlock(); return s.fault }
 func (s *Store) Close() error {
 	s.mu.Lock()

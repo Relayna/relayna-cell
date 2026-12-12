@@ -8,12 +8,11 @@ import (
 )
 
 const taskInferenceSummaryLimit = 64
+const inferenceByCell = `SELECT body FROM events WHERE ` + eventCellID + `=? AND ` + inferenceFilter + ` ORDER BY seq LIMIT ?`
 
 func (s *Store) TaskInference(ctx context.Context, id string) (cell.TaskInferenceSummary, error) {
 	summary := cell.TaskInferenceSummary{Events: []cell.TaskInferenceEvent{}}
-	rows, err := s.db.QueryContext(ctx, `SELECT body FROM events
-WHERE json_extract(body,'$.cell_id')=? AND json_extract(body,'$.source')='network'
-AND json_extract(body,'$.event_kind')=? ORDER BY seq LIMIT ?`, id, cell.TaskInferenceEventKind, taskInferenceSummaryLimit+1)
+	rows, err := s.db.QueryContext(ctx, inferenceByCell, id, taskInferenceSummaryLimit+1)
 	if err != nil {
 		return summary, err
 	}
