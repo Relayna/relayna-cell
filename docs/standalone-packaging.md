@@ -49,7 +49,7 @@ are retained for 30 days and contain an archive and its checksum.
 ## Local packages
 
 Use a clean checkout of the revision you want to test. Build the Linux binaries
-and a checksum locally with Go 1.26.11 or later.
+and a checksum locally with Go 1.26.12 or later.
 
 ```sh
 bash scripts/package-standalone.sh arm64 ./bin/standalone

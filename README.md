@@ -162,7 +162,7 @@ The supplied VM configuration targets **Apple Silicon** and allocates **4 CPUs, 
 
 ```bash
 brew install go lima python
-go version          # Go 1.26.11 or newer
+go version          # Go 1.26.12 or newer
 limactl --version   # Lima 2 or newer
 python3 --version
 ```
