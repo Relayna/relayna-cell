@@ -33,6 +33,7 @@ Manage sandboxed workloads
 
 Check the installation
   health    Check server and journal health
+  stats     Show server capacity or live resource usage for a running Cell
   version   Print the local CLI version
   help      Show help for a command
 
@@ -46,6 +47,7 @@ Run "cell help COMMAND" for options. Place options before positional arguments.
 `
 
 var commands = map[string]string{
+	"stats":   "stats [CELL_ID]",
 	"health":  "health",
 	"list":    "list [--state STATE] [--limit N] [--after CELL_ID] [--format json|table]",
 	"create":  "create -f SPEC.json",
@@ -141,6 +143,10 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) (int, err
 		if len(args) < 2 || timeout < 1 || timeout > 300 {
 			return 1, invalid
 		}
+	case "stats":
+		if len(args) > 1 {
+			return 1, invalid
+		}
 	case "events":
 		if len(args) > 1 || after < 0 {
 			return 1, invalid
@@ -194,6 +200,11 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) (int, err
 		return e
 	}
 	switch command {
+	case "stats":
+		if len(args) == 1 {
+			return 0, copyResponse("GET", "/v1alpha1/cells/"+url.PathEscape(args[0])+"/stats", nil)
+		}
+		return 0, copyResponse("GET", "/v1alpha1/stats", nil)
 	case "health":
 		return 0, copyResponse("GET", "/healthz", nil)
 	case "list":

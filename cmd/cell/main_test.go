@@ -146,6 +146,8 @@ func TestOperatorCommands(t *testing.T) {
 		method, uri, body, reply, want string
 	}
 	for _, tc := range []call{
+		{[]string{"stats"}, "GET", "/v1alpha1/stats", "", "capacity", "capacity"},
+		{[]string{"stats", "X"}, "GET", "/v1alpha1/cells/X/stats", "", "usage", "usage"},
 		{[]string{"health"}, "GET", "/healthz", "", `{"status":"ok"}`, `{"status":"ok"}`},
 		{[]string{"create", "-f", "input"}, "POST", "/v1alpha1/cells", `{"image":"test"}`, `{"id":"x"}`, `{"id":"x"}`},
 		{[]string{"inspect", "x"}, "GET", "/v1alpha1/cells/x", "", "details", "details"},

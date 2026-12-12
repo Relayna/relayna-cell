@@ -14,6 +14,8 @@ import (
 	"github.com/sarattha/relayna-cell/pkg/cell"
 )
 
+const MaxActiveCells = 8
+
 type Backend interface {
 	Check(context.Context) error
 	Prepare(context.Context, string, cell.Spec) (runtime.Prepared, error)
@@ -155,7 +157,7 @@ func (m *Manager) Create(ctx context.Context, s cell.Spec) (cell.Cell, error) {
 			active++
 		}
 	}
-	if m.closing || active >= 8 {
+	if m.closing || active >= MaxActiveCells {
 		m.mu.Unlock()
 		return cell.Cell{}, &CreationError{Code: "capacity"}
 	}
@@ -451,6 +453,7 @@ func (m *Manager) Exec(ctx context.Context, id string, req cell.ExecRequest, sen
 	defer m.wg.Done()
 	defer func() { m.mu.Lock(); i.busy = false; m.mu.Unlock() }()
 	execID := audit.ID()
+	started := time.Now()
 	if err := m.emit(id, execID, "control", "execution.requested", map[string]any{"command": req.Command, "stdin_bytes": len(req.Stdin)}); err != nil {
 		return err
 	}
@@ -469,7 +472,7 @@ func (m *Manager) Exec(ctx context.Context, id string, req cell.ExecRequest, sen
 		}
 		m.mu.Unlock()
 		m.stop(i)
-		_ = m.emit(id, execID, "control", "execution.failed", map[string]string{"error": err.Error()})
+		_ = m.emit(id, execID, "control", "execution.failed", map[string]any{"error": err.Error(), "duration_ms": time.Since(started).Milliseconds()})
 		return err
 	}
 	code, err := m.Backend.Exec(runCtx, cid, req.Command, bytes.NewReader(req.Stdin), m.writer(runCtx, i, execID, "stdout", budget, send, recordOutput), m.writer(runCtx, i, execID, "stderr", budget, send, recordOutput))
@@ -479,7 +482,7 @@ func (m *Manager) Exec(ctx context.Context, id string, req cell.ExecRequest, sen
 		}
 		return fail(err)
 	}
-	if err = m.emit(id, execID, "control", "execution.finished", map[string]int{"exit_code": code}); err != nil {
+	if err = m.emit(id, execID, "control", "execution.finished", map[string]any{"exit_code": code, "duration_ms": time.Since(started).Milliseconds()}); err != nil {
 		return err
 	}
 	if err = send(runCtx, cell.Frame{ExecutionID: execID, Stream: "exit", ExitCode: &code}); err != nil {

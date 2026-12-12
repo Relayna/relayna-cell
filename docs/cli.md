@@ -38,3 +38,18 @@ sudo cell exec --timeout 30 CELL_ID -- python --version
 `events` emits newline-delimited JSON. Its cursor is a numeric event sequence, independent of the ID cursor used by `list`. The execution command forwards stdout, stderr and the process exit status. A command timeout stops the Cell. Download required files before deletion or expiry.
 
 If the connection fails, verify the service with `sudo systemctl status cell-server` on Linux. On macOS, check `limactl list` and run `./scripts/cell health` from the host.
+
+## Check capacity and live usage
+
+```sh
+sudo cell stats
+sudo cell stats CELL_ID
+```
+
+The first command reads `GET /v1alpha1/stats`. It reports the current count of preparing and running Cells, the admission limit and journal health. Only live export bytes count toward the 256 MiB export budget. SQLite and WAL file sizes are separate. Leave additional space for archives, indexes and temporary files. The sample is a snapshot, so values may change during a request.
+
+The second command reads `GET /v1alpha1/cells/{id}/stats` for a running Cell. Compare `usage.memory_bytes` with `memory_limit_bytes`. CPU usage is cumulative microseconds for the container cgroup, including runtime overhead. To estimate average CPU cores consumed, divide the change in `usage.cpu_usage_usec` by elapsed microseconds between two samples. Compare that value with `cpu_limit`.
+
+The server reads host cgroup v2 counters only on request. It retains no sample history. Docker and Podman must be local, and the host cgroup path must identify the container by full ID. Stopped Cells return HTTP 409. Unavailable samples return 503 for missing controllers, unrecognized layouts or runtime errors. Check the Cell state and the server host before retrying.
+
+New `execution.finished` and `execution.failed` events carry `duration_ms`, measured from the start of request journaling to the corresponding event. A failure can include cancellation and teardown. A failed exit delivery can follow a recorded exit for the same execution ID. Count those as one execution.
