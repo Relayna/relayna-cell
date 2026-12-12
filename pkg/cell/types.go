@@ -33,6 +33,7 @@ type Spec struct {
 
 	TaskInference *TaskInference `json:"task_inference,omitempty"`
 	TaskProfile   string         `json:"task_profile,omitempty"`
+	TaskOutcome   bool           `json:"task_outcome,omitempty"`
 }
 
 func (s *Spec) Defaults() {
@@ -77,6 +78,9 @@ func (s Spec) Validate() error {
 	}
 	if err := ValidateCommand(s.Command, s.Mode == "session"); err != nil {
 		return err
+	}
+	if s.TaskOutcome && (s.Mode != "session" || !taskAttemptName.MatchString(s.Name) || len(s.Allow) != 0) {
+		return fmt.Errorf("task outcomes require a named SDK session without explicit egress")
 	}
 	if s.TaskProfile != "" && (s.Mode != "session" || !taskProfileName.MatchString(s.TaskProfile)) {
 		return fmt.Errorf("task profile must be a valid profile name on a session")

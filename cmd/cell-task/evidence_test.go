@@ -23,6 +23,7 @@ func TestTaskProfileExportsArtifactsAfterConfirmedCleanup(t *testing.T) {
 		{name: "success"},
 		{name: "missing artifact", fault: "file"},
 		{name: "cleanup failure", fault: "cleanup"},
+		{name: "audit failure", fault: "audit"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -55,7 +56,11 @@ func TestTaskProfileExportsArtifactsAfterConfirmedCleanup(t *testing.T) {
 					spec.TaskProfile != "reports" || len(spec.Allow) != 0 || spec.TaskInference != nil {
 					t.Errorf("unexpected profile create: %+v, %v", spec, err)
 				}
-				_ = json.NewEncoder(w).Encode(cell.Cell{ID: "cell-1"})
+				if r.URL.Query().Get("task_outcome") != "1" || spec.TaskOutcome {
+					t.Error("expected backward-compatible outcome negotiation")
+				}
+				spec.TaskOutcome = true
+				_ = json.NewEncoder(w).Encode(cell.Cell{ID: "cell-1", Spec: spec})
 			})
 			mux.HandleFunc("POST /v1alpha1/cells/cell-1/exec", func(w http.ResponseWriter, _ *http.Request) {
 				steps = append(steps, "exec")
@@ -86,6 +91,19 @@ func TestTaskProfileExportsArtifactsAfterConfirmedCleanup(t *testing.T) {
 				}
 				_ = json.NewEncoder(w).Encode(state)
 			})
+			mux.HandleFunc("PUT /v1alpha1/cells/cell-1/task-outcome", func(w http.ResponseWriter, r *http.Request) {
+				steps = append(steps, "report")
+				var outcome cell.TaskOutcomeRequest
+				want := map[string]string{"": "completed", "audit": "completed", "file": "artifact", "cleanup": "cleanup"}[tc.fault]
+				if err := json.NewDecoder(r.Body).Decode(&outcome); err != nil || outcome.Stage != want || outcome.ExecutionID != "exec-1" {
+					t.Errorf("wrong artifact verdict: %+v %v", outcome, err)
+				}
+				if tc.fault == "audit" {
+					w.WriteHeader(503)
+					return
+				}
+				w.WriteHeader(204)
+			})
 			srv := http.Server{Handler: mux, ReadHeaderTimeout: time.Second}
 			go func() { _ = srv.Serve(l) }()
 			defer srv.Close()
@@ -97,7 +115,14 @@ func TestTaskProfileExportsArtifactsAfterConfirmedCleanup(t *testing.T) {
 			if err := json.Unmarshal([]byte(stdout.String()), &result); err != nil {
 				t.Fatalf("launcher response: %v, %s", err, stderr.String())
 			}
-			if strings.Join(steps, ",") != "create,exec,export,delete" || result.Profile != "reports" {
+			wantSteps := "create,exec,export,delete,report"
+			if tc.fault == "audit" {
+				wantSteps += ",report"
+				if result.Stage != "outcome_audit" || len(result.Result) != 0 {
+					t.Fatalf("unconfirmed task result: %+v", result)
+				}
+			}
+			if strings.Join(steps, ",") != wantSteps || result.Profile != "reports" {
 				t.Fatalf("unexpected execution: %v, %+v", steps, result)
 			}
 			if tc.fault != "" {

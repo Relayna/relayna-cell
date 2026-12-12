@@ -22,6 +22,20 @@ func New(socket string) *Client {
 		return (&net.Dialer{}).DialContext(ctx, "unix", socket)
 	}}}}
 }
+
+// APIError preserves the original diagnostic for the operator CLI and
+// exposes structured creation failures to SDK clients.
+type APIError struct {
+	Status int    `json:"-"`
+	Code   string `json:"code"`
+	CellID string `json:"cell_id"`
+	body   []byte
+}
+
+func (e *APIError) Error() string {
+	return fmt.Sprintf("API %d: %s", e.Status, e.body)
+}
+
 func (c *Client) Request(ctx context.Context, method, path string, body io.Reader) (*http.Response, error) {
 	r, e := http.NewRequestWithContext(ctx, method, "http://cell"+path, body)
 	if e != nil {
@@ -35,17 +49,31 @@ func (c *Client) Request(ctx context.Context, method, path string, body io.Reade
 	if res.StatusCode >= 300 {
 		defer res.Body.Close()
 		b, _ := io.ReadAll(io.LimitReader(res.Body, 8192))
-		return nil, fmt.Errorf("API %d: %s", res.StatusCode, b)
+		apiErr := &APIError{Status: res.StatusCode, body: b}
+		if json.Unmarshal(b, apiErr) != nil {
+			apiErr.Code, apiErr.CellID = "", ""
+		}
+		return nil, apiErr
 	}
 	return res, nil
 }
 func (c *Client) Create(ctx context.Context, s cell.Spec) (cell.Cell, error) {
+	return c.create(ctx, s, "/v1alpha1/cells")
+}
+
+// CreateTask negotiates outcome recording without adding unknown JSON fields
+// to requests sent to older servers. Inspect the returned Spec.TaskOutcome.
+func (c *Client) CreateTask(ctx context.Context, s cell.Spec) (cell.Cell, error) {
+	return c.create(ctx, s, "/v1alpha1/cells?task_outcome=1")
+}
+
+func (c *Client) create(ctx context.Context, s cell.Spec, path string) (cell.Cell, error) {
 	var out cell.Cell
 	b, e := json.Marshal(s)
 	if e != nil {
 		return out, e
 	}
-	r, e := c.Request(ctx, "POST", "/v1alpha1/cells", bytes.NewReader(b))
+	r, e := c.Request(ctx, "POST", path, bytes.NewReader(b))
 	if e != nil {
 		return out, e
 	}

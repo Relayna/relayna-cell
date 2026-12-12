@@ -43,6 +43,7 @@ deleted state. The launcher writes one response to stdout.
 ```json
 {
   "status": "completed",
+  "stage": "completed",
   "task_id": "demo-1",
   "attempt_id": "attempt-1",
   "cell_id": "<Cell ID>",
@@ -61,7 +62,8 @@ response before publishing a successful result.
 The timeout bounds startup and execution and sets the server-side Cell lifetime.
 The launcher attempts deletion after success, failure, timeout, SIGINT or
 SIGTERM, with its own cleanup deadline of 35 seconds. Allow the configured
-timeout plus cleanup and process startup in the SDK subprocess deadline. If
+timeout plus cleanup, up to 5 seconds for verdict reporting, and process startup
+in the SDK subprocess deadline. If
 creation loses its response or the launcher is killed before cleanup, the
 server-side expiry still applies. A failed or unconfirmed cleanup suppresses a
 successful result.
@@ -76,6 +78,51 @@ in UTF-8 with decimal lengths. This identifies an attempt without putting its
 raw IDs in the Cell name. Invoking the launcher twice creates two Cells even
 when the task and attempt IDs match. The SDK retains responsibility for
 delivery deduplication and retry policy.
+
+## Diagnose a task attempt
+
+Upgrade the server first, then the launcher. A v0.2 launcher requests outcome
+recording with `POST /v1alpha1/cells?task_outcome=1`. A supporting server
+echoes `spec.task_outcome=true`. A v0.1 server ignores the query and the
+launcher retains the old execution and cleanup behavior. During a mixed
+rollout, only attempts with both components upgraded produce task verdicts.
+Ordinary sessions and older launchers never opt in by name alone.
+
+Use `sudo cell events CELL_ID` to find the control event `task.finished`.
+Read `data.status` for the launcher verdict and `data.stage` for the outcome
+or failure phase. The record carries the Cell ID, the execution ID when
+available, and the hashed name. Count attempts by Cell ID. The task can
+fail after exit zero, and a deleted Cell can have either task outcome.
+
+| Stage | What happened |
+| --- | --- |
+| `prepare` | Startup failed. Read `cell.prepare_failed` for the safe reason code and check the image and runtime. |
+| `execution` | A command failed or exited nonzero. Check the exit code, command evidence and any inference decisions. |
+| `output` | The result exceeded the limit or violated the stdout contract. |
+| `timeout`, `canceled` | The task deadline elapsed or the caller canceled. |
+| `cleanup` | The launcher could not confirm deletion. Check runtime resources. |
+| `inference_audit` | Inference evidence could not be retrieved. Check journal health. |
+| `artifact` | A required file could not be collected or published. |
+| `completed` | Execution, result validation, cleanup and applicable evidence and artifact checks succeeded. |
+
+When startup fails after assignment, the server records `cell.prepare_failed`
+with a reason and a task flag, records the task verdict for opted-in attempts,
+and returns a safe creation code and Cell ID. The launcher includes that ID in
+its error response. A missing socket, admission refusal before assignment or
+invalid local invocation can leave no Cell ID and no task record.
+
+After cleanup and local checks, the trusted launcher submits only the stage
+and optional execution ID to `PUT /v1alpha1/cells/{id}/task-outcome` over the
+operator socket. The server verifies the execution and deletion evidence for
+success. A repeated identical verdict returns 204 without another event.
+Conflicting reports return 409. Only the server can report a preparation failure.
+
+If an acknowledgement is lost, the launcher retries once. If it still cannot
+confirm the verdict, it reports `outcome_audit`, suppresses the result and
+attempts to remove any published bundle. Check the journal before retrying.
+A committed verdict can survive a lost acknowledgement. A killed launcher or
+journal outage can leave an attempt with no verdict. The SDK still owns result
+delivery and should never infer delivery from the journal alone.
 
 ## Opt in to Gateway inference
 

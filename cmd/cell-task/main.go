@@ -26,7 +26,7 @@ import (
 const (
 	maxJSON      = 256 << 10
 	maxID        = 256
-	taskProgram  = "/opt/relayna-cell/task"
+	taskProgram  = cell.TaskProgram
 	cleanupLimit = 35 * time.Second
 )
 
@@ -44,6 +44,7 @@ type taskResponse struct {
 	ExecutionID      string                     `json:"execution_id,omitempty"`
 	Result           json.RawMessage            `json:"result,omitempty"`
 	Error            string                     `json:"error,omitempty"`
+	Stage            string                     `json:"stage,omitempty"`
 	Profile          string                     `json:"profile,omitempty"`
 	ArtifactManifest string                     `json:"artifact_manifest,omitempty"`
 	Inference        *cell.TaskInferenceSummary `json:"inference,omitempty"`
@@ -185,11 +186,11 @@ func taskName(taskID, attemptID string) string {
 func executeTask(parent context.Context, c *client.Client, spec cell.Spec, req taskRequest, profile string, export *artifactExport) (response taskResponse) {
 	ctx, cancel := context.WithTimeout(parent, time.Duration(spec.TimeoutSeconds)*time.Second)
 	defer cancel()
-	response = taskResponse{Status: "failed", TaskID: req.TaskID, AttemptID: req.AttemptID, Profile: profile}
+	response = taskResponse{Status: "failed", Stage: "prepare", TaskID: req.TaskID, AttemptID: req.AttemptID, Profile: profile}
 	var staged *stagedArtifacts
 	spec.Name = taskName(req.TaskID, req.AttemptID)
 	spec.TaskProfile = profile
-	created, err := c.Create(ctx, spec)
+	created, err := c.CreateTask(ctx, spec)
 	response.CellID = created.ID
 	if created.ID != "" {
 		defer func() {
@@ -197,50 +198,46 @@ func executeTask(parent context.Context, c *client.Client, spec cell.Spec, req t
 			cleanupCtx, stop := context.WithTimeout(context.Background(), cleanupLimit)
 			defer stop()
 			if err := deleteTaskCell(cleanupCtx, c, created.ID); err != nil {
-				response.Status = "failed"
-				response.Error = "Cell cleanup could not be confirmed"
-				response.Result = nil
+				response.fail("cleanup", "Cell cleanup could not be confirmed")
 			}
 			if spec.TaskInference != nil {
 				summary, err := taskInferenceSummary(cleanupCtx, c, created.ID)
 				if err == nil {
 					response.Inference = &summary
 				} else if response.Status == "completed" {
-					response.Status = "failed"
-					response.Error = "Cell task inference audit could not be read"
-					response.Result = nil
+					response.fail("inference_audit", "Cell task inference audit could not be read")
 				}
 			}
 			if response.Status == "completed" && parent.Err() != nil {
-				response.Status = "failed"
-				response.Error = "Cell task canceled"
-				response.Result = nil
+				response.fail("canceled", "Cell task canceled")
 			}
 			if staged != nil {
 				defer staged.discard()
 				if response.Status == "completed" {
 					manifest, err := staged.publish()
 					if err != nil {
-						response.Status = "failed"
-						response.Error = "Cell artifact export could not be published"
-						response.Result = nil
+						response.fail("artifact", "Cell artifact export could not be published")
 					} else {
 						response.ArtifactManifest = manifest
 					}
 				}
 			}
+			if created.Spec.TaskOutcome && !reportOutcome(c, response) {
+				if response.ArtifactManifest != "" {
+					staged.retract()
+				}
+				response.fail("outcome_audit", "Cell task outcome could not be confirmed. Inspect the Cell journal before retrying.")
+			}
 		}()
 	}
 	if err != nil || created.ID == "" {
-		response.Error = "Cell creation failed"
-		if spec.TaskInference != nil {
-			response.Error = "Cell task inference session creation failed"
-		}
+		response.creationFailed(err, ctx.Err())
 		return
 	}
 
 	var output bytes.Buffer
 	var exitCode *int
+	var invalidOutput bool
 	err = c.Exec(ctx, created.ID, cell.ExecRequest{
 		Command: []string{taskProgram}, Stdin: req.Payload, TimeoutSeconds: spec.TimeoutSeconds,
 	}, func(frame cell.Frame) error {
@@ -252,6 +249,7 @@ func executeTask(parent context.Context, c *client.Client, spec cell.Spec, req t
 		switch frame.Stream {
 		case "stdout":
 			if frame.ExitCode != nil || len(frame.Data) > maxJSON-output.Len() {
+				invalidOutput = true
 				return fmt.Errorf("invalid or oversized task stdout")
 			}
 			output.Write(frame.Data)
@@ -271,22 +269,27 @@ func executeTask(parent context.Context, c *client.Client, spec cell.Spec, req t
 	})
 	switch {
 	case ctx.Err() != nil:
-		response.Error = "Cell task canceled or timed out"
+		response.fail("timeout", "Cell task canceled or timed out")
+		if ctx.Err() == context.Canceled {
+			response.Stage = "canceled"
+		}
+	case invalidOutput:
+		response.fail("output", "Cell task exceeded output limit or returned malformed stdout")
 	case err != nil || exitCode == nil:
-		response.Error = "Cell task execution failed or exceeded output limit"
+		response.fail("execution", "Cell task execution failed or exceeded output limit")
 	case *exitCode != 0:
-		response.Error = fmt.Sprintf("Cell task exited with code %d", *exitCode)
+		response.fail("execution", fmt.Sprintf("Cell task exited with code %d", *exitCode))
 	case !isJSONObject(output.Bytes()):
-		response.Error = "Cell task stdout must be one UTF-8 JSON object"
+		response.fail("output", "Cell task stdout must be one UTF-8 JSON object")
 	default:
 		if export != nil {
 			staged, err = export.collect(ctx, c, response)
 			if err != nil {
-				response.Error = "Cell required artifact export failed"
+				response.fail("artifact", "Cell required artifact export failed")
 				return
 			}
 		}
-		response.Status = "completed"
+		response.Status, response.Stage = "completed", "completed"
 		response.Result = output.Bytes()
 	}
 	return

@@ -170,3 +170,10 @@ func syncArtifactDir(root *os.Root, dir string) error {
 	}
 	return errors.Join(f.Sync(), f.Close())
 }
+
+// retract removes the just-published private bundle if the launcher cannot
+// confirm its outcome with the server. The caller never receives a manifest.
+func (s *stagedArtifacts) retract() {
+	_ = s.root.RemoveAll(s.id)
+	_ = syncArtifactDir(s.root, ".")
+}
