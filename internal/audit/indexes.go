@@ -9,6 +9,7 @@ import (
 // The original journal stores JSON text as BLOBs. Explicit casts keep the
 // interpretation unambiguous on SQLite versions that also recognize JSONB.
 // SQLite needs the same expressions in the indexes and their queries.
+const cellState = `json_extract(CAST(body AS TEXT),'$.state')`
 const eventCellID = `json_extract(CAST(body AS TEXT),'$.cell_id')`
 const inferenceFilter = `json_extract(CAST(body AS TEXT),'$.source')='network'
 	AND json_extract(CAST(body AS TEXT),'$.event_kind')='` + cell.TaskInferenceEventKind + `'`
@@ -22,7 +23,8 @@ func prepareIndexes(db *sql.DB) error {
 	}
 	defer tx.Rollback()
 	_, err = tx.Exec(`CREATE INDEX IF NOT EXISTS events_cell_seq ON events(` + eventCellID + `,seq);
-CREATE INDEX IF NOT EXISTS events_inference_cell_seq ON events(` + eventCellID + `,seq) WHERE ` + inferenceFilter + `;`)
+CREATE INDEX IF NOT EXISTS events_inference_cell_seq ON events(` + eventCellID + `,seq) WHERE ` + inferenceFilter + `;
+CREATE INDEX IF NOT EXISTS cells_state_id ON cells(` + cellState + `,id);`)
 	if err != nil {
 		return err
 	}

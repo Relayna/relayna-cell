@@ -191,26 +191,7 @@ func (s *Store) Save(c cell.Cell) error {
 	_, e = s.db.Exec("INSERT INTO cells(id,body) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET body=excluded.body", c.ID, b)
 	return e
 }
-func (s *Store) Cells() ([]cell.Cell, error) {
-	rows, e := s.db.Query("SELECT body FROM cells ORDER BY id")
-	if e != nil {
-		return nil, e
-	}
-	defer rows.Close()
-	out := []cell.Cell{}
-	for rows.Next() {
-		var b []byte
-		if e = rows.Scan(&b); e != nil {
-			return nil, e
-		}
-		var c cell.Cell
-		if e = json.Unmarshal(b, &c); e != nil {
-			return nil, e
-		}
-		out = append(out, c)
-	}
-	return out, rows.Err()
-}
+
 func (s *Store) Healthy() error { s.mu.Lock(); defer s.mu.Unlock(); return s.fault }
 func (s *Store) Close() error {
 	s.mu.Lock()
