@@ -1,10 +1,15 @@
 package runtime
 
 import (
+	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/moby/moby/client"
 )
 
 func TestReadUsage(t *testing.T) {
@@ -54,5 +59,49 @@ func TestReadUsage(t *testing.T) {
 	}
 	if _, err := hostUsage(id, 0); err == nil {
 		t.Error("accepted stopped container")
+	}
+}
+
+func TestDockerUsageInspect(t *testing.T) {
+	id := strings.Repeat("a", 64)
+	for _, test := range []struct{ body, want string }{
+		{`{"State":{"Running":false}}`, "container not running"},
+		{`{"State":{"Running":true,"Pid":0}}`, "container has no host PID"},
+	} {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method != "GET" || !strings.HasSuffix(r.URL.Path, "/containers/"+id+"/json") {
+				t.Errorf("inspect: %s %s", r.Method, r.URL)
+			}
+			w.Header().Set("Content-Type", "application/json")
+			fmt.Fprint(w, test.body)
+		}))
+		defer server.Close()
+		c, err := client.NewClientWithOpts(client.WithHost("tcp://"+server.Listener.Addr().String()), client.WithAPIVersion("1.56"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer c.Close()
+		if _, err := (&Docker{Client: c}).Usage(t.Context(), id); err == nil || err.Error() != test.want {
+			t.Fatalf("expected %q, got %v", test.want, err)
+		}
+	}
+}
+
+func TestPodmanUsageInspect(t *testing.T) {
+	dir := t.TempDir()
+	id := strings.Repeat("b", 64)
+	script := `#!/bin/sh
+[ "$*" = "--remote=false inspect --type=container --format={{.State.Pid}} ` + id + `" ] || exit 2
+echo 0
+`
+	if err := os.WriteFile(filepath.Join(dir, "podman"), []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir)
+	if _, err := (&Podman{}).Usage(t.Context(), id); err == nil || err.Error() != "container has no host PID" {
+		t.Fatalf("unexpected result: %v", err)
+	}
+	if _, err := (&Podman{}).Usage(t.Context(), "other"); err == nil || !strings.Contains(err.Error(), "podman inspect") {
+		t.Fatalf("expected inspect error, got %v", err)
 	}
 }
