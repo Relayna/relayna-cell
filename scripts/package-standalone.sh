@@ -21,8 +21,10 @@ mkdir -p "$bundle/bin" "$bundle/deploy" "$bundle/docs" "$bundle/examples"
 for program in cell cell-init cell-server cell-task; do
   CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -trimpath -o "$bundle/bin/$program" "./cmd/$program"
 done
-cp LICENSE "$bundle/"
-cp docs/linux-setup.md docs/standalone-packaging.md "$bundle/docs/"
+version=$(go run ./cmd/cell --version)
+printf '%s\n' "${version#cell }" > "$bundle/VERSION"
+cp LICENSE CHANGELOG.md "$bundle/"
+cp docs/{linux-setup,standalone-packaging,cli,dashboards,audit-performance}.md "$bundle/docs/"
 cp -R deploy/runtime "$bundle/deploy/"
 cp -R examples/relayna-sdk-task "$bundle/examples/"
 

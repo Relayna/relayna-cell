@@ -12,11 +12,16 @@ that runs this binary with fixed arguments. Keep the launcher, image, socket
 path and timeout in trusted deployment configuration.
 
 ```sh
-go build -o ./bin/cell-task ./cmd/cell-task
+/opt/relayna-cell/bin/cell-task --version
 sudo docker build -t relayna-cell/sdk-task:local examples/relayna-sdk-task
 printf '%s\n' '{"task_id":"demo-1","attempt_id":"attempt-1","payload":{"value":"hello"}}' |
-  sudo ./bin/cell-task --image relayna-cell/sdk-task:local
+  sudo /opt/relayna-cell/bin/cell-task --image relayna-cell/sdk-task:local
 ```
+
+Linux and Lima setup install `/opt/relayna-cell/bin/cell-task` by default.
+For development, run `go build -o ./bin/cell-task ./cmd/cell-task` in the
+checkout and substitute `./bin/cell-task` for the installed path. Use
+`sudo podman build` on a Podman host.
 
 Use a digest-pinned image reference or an image ID for a fixed deployment. The
 reference image returns `{"echo":{"value":"hello"}}` for the input above. Use the
@@ -155,7 +160,7 @@ in local integration tests.
 sudo docker build -t relayna-cell/sdk-task-inference:local \
   -f examples/relayna-sdk-task/Dockerfile.inference examples/relayna-sdk-task
 printf '%s\n' '{"task_id":"demo-2","attempt_id":"attempt-1","payload":{"model":"approved-model","prompt":"Say hello."}}' |
-  sudo ./bin/cell-task --inference --image relayna-cell/sdk-task-inference:local
+  sudo /opt/relayna-cell/bin/cell-task --inference --image relayna-cell/sdk-task-inference:local
 ```
 
 An opted-in task uses `POST http://task-inference.cell/v1/chat/completions`
@@ -203,7 +208,7 @@ inference flags, the launcher checks that they match the profile.
 ```sh
 sudo install -d -m 0700 /var/lib/relayna-cell/task-artifacts
 printf '%s\n' '{"task_id":"report-1","attempt_id":"first","payload":{}}' |
-  sudo ./bin/cell-task --profiles /etc/relayna-cell/task-profiles.json \
+  sudo /opt/relayna-cell/bin/cell-task --profiles /etc/relayna-cell/task-profiles.json \
     --profile reports --artifact-dir /var/lib/relayna-cell/task-artifacts
 ```
 
@@ -212,7 +217,7 @@ output directory, then pass through the SDK's fixed flags.
 
 ```sh
 #!/bin/sh
-exec /usr/local/bin/cell-task --profiles /etc/relayna-cell/task-profiles.json \
+exec /opt/relayna-cell/bin/cell-task --profiles /etc/relayna-cell/task-profiles.json \
   --profile reports --artifact-dir /var/lib/relayna-cell/task-artifacts "$@"
 ```
 

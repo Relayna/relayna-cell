@@ -60,6 +60,7 @@ func main() {
 func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("cell-task", flag.ContinueOnError)
 	flags.SetOutput(stderr)
+	version := flags.Bool("version", false, "print launcher version and exit")
 	image := flags.String("image", "", "operator-configured OCI image reference")
 	socket := flags.String("socket", "/run/relayna-cell/api.sock", "local operator Unix socket")
 	timeout := flags.Int("timeout", 60, "execution and Cell lifetime in seconds (1–300)")
@@ -76,6 +77,10 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	if flags.NArg() != 0 || !filepath.IsAbs(*socket) {
 		fmt.Fprintln(stderr, "cell-task needs an absolute socket path and accepts no positional arguments")
 		return 1
+	}
+	if *version {
+		fmt.Fprintln(stdout, "cell-task "+cell.Version)
+		return 0
 	}
 	spec := taskDefaults(*image, *timeout)
 	var artifactPaths []string

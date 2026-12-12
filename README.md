@@ -4,6 +4,8 @@ Relayna Cell runs agent workloads and delegated tools in gVisor sandboxes. It au
 
 This development MVP supports one trusted operator. The control plane manages sandboxed execution, while inference and observability remain outside the workload sandbox.
 
+[Changes in 0.2.0](CHANGELOG.md) · [Operator CLI](docs/cli.md) · [Run one SDK task](examples/relayna-sdk-task/README.md) · [Investigate a Cell](docs/dashboards.md) · [Journal upgrades](docs/audit-performance.md)
+
 ## Architecture at a glance
 
 Cell separates the **workload sandbox**, the **trusted control plane**, and **shared inference and observability**. Every workload uses gVisor; a local model runs outside the sandbox and returns tool calls for the agent to execute inside it.
@@ -57,6 +59,8 @@ Choose the path for the machine where you are starting:
 - [Linux](#start-on-linux): install directly on a dedicated Linux host or VM, choosing Docker/Podman and an optional inference engine.
 - [macOS](#start-on-macos): create a dedicated Lima Linux VM from an Apple Silicon Mac, then install Cell and its dashboards into that VM.
 
+**Upgrading from 0.1.0?** Back up the journal and plan downtime for the [first SQLite index build](docs/audit-performance.md). Update the server, operator clients and dashboards together for complete SDK verdicts and resource stats.
+
 The checkout commands below use `main`. To install a particular release, check out its tag before running setup. If you already have this checkout, skip cloning and enter its root directory. Run subsequent project commands from that directory.
 
 | Task | Linux host or VM | macOS terminal → Lima VM |
@@ -90,7 +94,7 @@ The installer reports missing infrastructure and stops. It does not install OS p
 Run these commands **on the Linux machine**:
 
 ```bash
-git clone https://github.com/sarattha/relayna-cell.git
+git clone https://github.com/Relayna/relayna-cell.git
 cd relayna-cell
 sudo bash scripts/setup-linux.sh
 ```
@@ -120,12 +124,19 @@ sudo bash scripts/setup-linux.sh --engine docker --inference ollama --model qwen
 ### 3. Verify Cell and open Grafana
 
 ```bash
+cell --version
+/opt/relayna-cell/bin/cell-server --version
+/opt/relayna-cell/bin/cell-task --version
 sudo cell health
+sudo cell stats
+sudo cell list --state active --limit 25 --format table
 sudo systemctl status cell-server relayna-infrastructure
 
 # Repeat the sandbox, audit, dashboard, and selected-model checks.
 sudo python3 /opt/relayna-cell/scripts/verify-linux-setup.py
 ```
+
+Setup includes the trusted `cell-task` launcher. Follow the [one-task example](examples/relayna-sdk-task/README.md) to build a workload image, submit JSON and inspect the result. The [operator guide](docs/cli.md) covers listing, paging, resource limits and replay.
 
 Open the [overview](http://127.0.0.1:3000/d/relayna-cell) or [audit dashboard](http://127.0.0.1:3000/d/relayna-cell-audit) on the Linux machine. Grafana listens on loopback port **3000** with anonymous Viewer access. For a remote machine, open a tunnel **from your own computer**, keep it running, and use the same browser links:
 
@@ -174,7 +185,7 @@ python3 --version
 Run these commands **in a macOS terminal**. If you already have the checkout, enter it and start at `make vm-up`:
 
 ```bash
-git clone https://github.com/sarattha/relayna-cell.git
+git clone https://github.com/Relayna/relayna-cell.git
 cd relayna-cell
 make vm-up
 make install
@@ -351,10 +362,12 @@ See [the SDK agent](examples/agents-sdk/agent.py) and [inference deployment](dep
 
 The collector and control plane store structured events in SQLite and fsync JSONL export segments outside the sandbox. Alloy tails those segments and sends them to Loki. Grafana provides execution, process, network, and workload-output views.
 
-- **Overview** ([Linux](http://127.0.0.1:3000/d/relayna-cell), [macOS](http://localhost:3300/d/relayna-cell)): summary cards, activity trends, execution and network outcomes, binary/destination rankings, workload modes, and recent Cell outcomes. Click a Cell in the outcome table to investigate it.
+- **Overview** ([Linux](http://127.0.0.1:3000/d/relayna-cell), [macOS](http://localhost:3300/d/relayna-cell)): SDK results with failure stages, preparation failures, API execution totals and exit times, network decisions and lifecycle history. Click a Cell ID to investigate it.
 - **Investigation** ([Linux](http://127.0.0.1:3000/d/relayna-cell-audit), [macOS](http://localhost:3300/d/relayna-cell-audit)): a shared Cell ID and time filter, readable lifecycle/command/process/network logs, workload output, and an expandable raw-JSON section. Dashboard links preserve the filters and time range.
 
-Totals count events received by Loki in the selected window. Headline and category totals deduplicate stable event IDs (requested Cells use Cell IDs); activity charts count received records per interval and can include replay duplicates. These are historical observations, not live-state or service-health gauges. Expected restriction-test failures are included. API execution counts include file-transfer helpers; process exec counts exclude initial container starts and clones. No CPU/memory utilization is collected yet.
+Read **SDK task results** for the launcher verdict. A zero exit can still fail output validation, and deletion describes cleanup. Whole-window counts distinguish execution IDs, Cell IDs and event IDs. A failed delivery after an exit counts as one execution error. Charts and timing percentiles can include replayed records. The [dashboard guide](docs/dashboards.md) explains each measure and how to investigate missing data.
+
+Grafana shows events received by Loki in the selected window. For current server capacity and journal health, run `sudo cell stats`. For CPU and memory, run `sudo cell stats CELL_ID` on a running Cell. These samples are read on demand and have no history in Grafana. On macOS, substitute `./scripts/cell` for `sudo cell`.
 
 Dashboard definitions are generated by `scripts/build-dashboards.py` and checked into `deploy/observability/grafana/dashboards/`. On macOS, run `make dashboards-up` to regenerate and deploy only the dashboards without restarting Cell or the logging stack. Grafana's file provider applies them automatically; refresh an already-open dashboard tab afterward.
 
@@ -383,7 +396,9 @@ For the Linux installation, use `sudo python3 /opt/relayna-cell/scripts/verify-l
 make format-check # Go formatting
 make lint         # Go vet
 make test         # Go tests with the race detector and go vet
-make coverage     # Go tests with the race detector and a coverage.out profile
+make coverage     # race tests with cross-package coverage in coverage.out
+make dashboards-test # offline dashboard generation and fixture checks
+python3 scripts/test-linux-setup.py # installer tests using temporary directories
 make smoke      # real Linux VM, Docker, gVisor, Alloy, and Loki checks
 make model-smoke # real Ollama + OpenAI Agents SDK checks (after model/image setup)
 make dashboards-check # live panel queries and totals against raw Loki events
@@ -391,7 +406,7 @@ make dashboards-check # live panel queries and totals against raw Loki events
 
 On branch pushes and pull requests, GitHub Actions checks Go formatting, runs
 `go vet`, and runs the Go tests with the race detector. The run summary shows
-overall Go statement coverage, and the coverage artifact contains the raw
+overall Go statement coverage including generated protobuf code. The coverage artifact contains the raw
 profile and an HTML report. The vulnerability scans check Go code and the
 standard library on Linux AMD64 and ARM64, the locked Python dependencies,
 and the Agents SDK image for fixable high or critical OS vulnerabilities.

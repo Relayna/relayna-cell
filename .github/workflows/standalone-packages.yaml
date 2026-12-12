@@ -77,6 +77,13 @@ jobs:
           bundle="relayna-cell-linux-$TARGET_ARCH"
           sha256sum --check --strict "$bundle.tar.gz.sha256"
           tar -xzf "$bundle.tar.gz"
+          version=$(cat "$bundle/VERSION")
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          if [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" != "cell-v$version" ]]; then
+            echo "Tag $GITHUB_REF_NAME does not match packaged Cell $version" >&2
+            exit 1
+          fi
+          test -s "$bundle/CHANGELOG.md"
           for program in cell cell-init cell-server cell-task; do
             test -x "$bundle/bin/$program"
             build_info=$(go version -m "$bundle/bin/$program")
