@@ -56,6 +56,10 @@ CREATE TABLE IF NOT EXISTS cells(id TEXT PRIMARY KEY, body BLOB NOT NULL);`)
 		db.Close()
 		return nil, err
 	}
+	if err = prepareIndexes(db); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("prepare audit indexes: %w", err)
+	}
 	files, err := os.ReadDir(s.dir)
 	if err != nil {
 		db.Close()
@@ -146,11 +150,21 @@ func (s *Store) Emit(cellID, execID, source, kind string, data any) error {
 	return err
 }
 
+// The unfiltered path uses the sequence primary key. An optional OR on the
+// Cell ID predicate would force SQLite to scan unrelated journal rows.
+const eventsByCell = `SELECT body FROM events WHERE ` + eventCellID + `=? AND seq>? ORDER BY seq LIMIT ?`
+
 func (s *Store) Events(cellID string, after int64, limit int) ([]cell.Event, error) {
 	if limit < 1 || limit > 1000 {
 		limit = 1000
 	}
-	rows, err := s.db.Query("SELECT body FROM events WHERE seq>? AND (?='' OR json_extract(body,'$.cell_id')=?) ORDER BY seq LIMIT ?", after, cellID, cellID, limit)
+	var rows *sql.Rows
+	var err error
+	if cellID == "" {
+		rows, err = s.db.Query("SELECT body FROM events WHERE seq>? ORDER BY seq LIMIT ?", after, limit)
+	} else {
+		rows, err = s.db.Query(eventsByCell, cellID, after, limit)
+	}
 	if err != nil {
 		return nil, err
 	}
