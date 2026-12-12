@@ -56,24 +56,19 @@ func New(store *audit.Store, backend Backend) (*Manager, error) {
 		return nil, err
 	}
 	m := &Manager{cells: map[string]*instance{}, containers: map[string]string{}, Store: store, Backend: backend}
-	old, err := store.Cells()
+	old, _, err := store.CellPage(ctx, cell.ListOptions{State: "active"})
 	if err != nil {
 		return nil, err
 	}
 	for _, c := range old {
-		if c.State == "running" || c.State == "preparing" {
-			c.State = "interrupted"
-			c.Error = "server restarted; runtime removed to avoid unaudited continuation"
-			if err = store.Save(c); err != nil {
-				return nil, err
-			}
-			if err = store.Emit(c.ID, "", "control", "cell.interrupted", nil); err != nil {
-				return nil, err
-			}
+		c.State = "interrupted"
+		c.Error = "server restarted; runtime removed to avoid unaudited continuation"
+		if err = store.Save(c); err != nil {
+			return nil, err
 		}
-		done := make(chan struct{})
-		close(done)
-		m.cells[c.ID] = &instance{id: c.ID, cell: c, done: done}
+		if err = store.Emit(c.ID, "", "control", "cell.interrupted", nil); err != nil {
+			return nil, err
+		}
 	}
 	m.Proxy = network.New(func(id, kind string, data any) error { return m.emit(id, "", "network", kind, data) })
 	return m, nil
@@ -90,7 +85,14 @@ func (m *Manager) ObserverEvent(containerID, kind string, data any) error {
 	id := m.containers[containerID]
 	m.mu.Unlock()
 	if id == "" {
-		return fmt.Errorf("unregistered runtime identity %q", containerID)
+		var err error
+		id, err = m.Store.SessionCellID(containerID)
+		if err != nil {
+			return err
+		}
+		if id == "" {
+			return fmt.Errorf("unregistered runtime identity %q", containerID)
+		}
 	}
 	return m.emit(id, "", "runtime", kind, data)
 }
@@ -170,9 +172,11 @@ func (m *Manager) Create(ctx context.Context, s cell.Spec) (cell.Cell, error) {
 		m.mu.Lock()
 		i.cell.State = "failed"
 		i.cell.Error = err.Error()
-		m.Store.Save(i.cell)
 		c := i.cell
 		m.mu.Unlock()
+		if saveErr := m.Store.Save(c); saveErr == nil {
+			m.retire(i)
+		}
 		close(i.done)
 		return c, err
 	}
@@ -342,8 +346,22 @@ func (m *Manager) watch(i *instance) {
 	}
 	if e := m.Store.Save(c); e != nil {
 		m.Fault("", e)
+		return
+	}
+	m.retire(i)
+}
+
+// Retire only after persisting the terminal snapshot. Existing waiters keep
+// their instance pointer. Subsequent lookups use the indexed journal.
+func (m *Manager) retire(i *instance) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	delete(m.cells, i.id)
+	if m.containers[i.cell.ContainerID] == i.id {
+		delete(m.containers, i.cell.ContainerID)
 	}
 }
+
 func (m *Manager) stop(i *instance) {
 	m.mu.Lock()
 	cancel := i.cancel
@@ -360,34 +378,41 @@ func (m *Manager) stop(i *instance) {
 }
 func (m *Manager) Get(id string) (cell.Cell, error) {
 	m.mu.Lock()
-	defer m.mu.Unlock()
-	i := m.cells[id]
-	if i == nil {
-		return cell.Cell{}, fmt.Errorf("Cell not found")
+	if i := m.cells[id]; i != nil {
+		c := i.cell
+		m.mu.Unlock()
+		return c, nil
 	}
-	return i.cell, nil
+	m.mu.Unlock()
+	return m.Store.Cell(id)
 }
 func (m *Manager) List() ([]cell.Cell, error) { return m.Store.Cells() }
 func (m *Manager) Delete(id string) error {
+	var c cell.Cell
 	m.mu.Lock()
 	i := m.cells[id]
 	if i == nil {
 		m.mu.Unlock()
-		return fmt.Errorf("Cell not found")
-	}
-	if i.cell.State == "preparing" {
+		var err error
+		c, err = m.Store.Cell(id)
+		if err != nil {
+			return err
+		}
+	} else {
+		if i.cell.State == "preparing" {
+			m.mu.Unlock()
+			return fmt.Errorf("Cell is still preparing")
+		}
+		i.cell.State = "deleted"
 		m.mu.Unlock()
-		return fmt.Errorf("Cell is still preparing")
+		m.stop(i)
+		<-i.done
+		m.mu.Lock()
+		i.cell.State = "deleted"
+		c = i.cell
+		m.mu.Unlock()
 	}
-	i.cell.State = "deleted"
-	m.mu.Unlock()
-	m.stop(i)
-	<-i.done
-	m.mu.Lock()
-	c := i.cell
 	c.State = "deleted"
-	i.cell = c
-	m.mu.Unlock()
 	if err := m.Store.Save(c); err != nil {
 		return err
 	}
@@ -430,8 +455,12 @@ func (m *Manager) Exec(ctx context.Context, id string, req cell.ExecRequest, sen
 	budget := &outputBudget{max: 4 << 20}
 	fail := func(err error) error {
 		m.mu.Lock()
-		i.cell.State = "failed"
-		i.cell.Error = "execution cancelled or output failed: " + err.Error()
+		// Teardown may have recorded a more specific fault while Exec was
+		// unwinding. Preserve it, especially a failed runtime removal.
+		if i.cell.State == "running" {
+			i.cell.State = "failed"
+			i.cell.Error = "execution cancelled or output failed: " + err.Error()
+		}
 		m.mu.Unlock()
 		m.stop(i)
 		_ = m.emit(id, execID, "control", "execution.failed", map[string]string{"error": err.Error()})

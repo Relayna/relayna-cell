@@ -69,3 +69,25 @@ func TestListCellsRejectsInvalidQueries(t *testing.T) {
 		}
 	}
 }
+
+func TestHistoryLookupDistinguishesMissingCellFromStorageFailure(t *testing.T) {
+	store, err := audit.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler := Handler(&engine.Manager{Store: store})
+	check := func(path string, want int) {
+		t.Helper()
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/v1alpha1/cells"+path, nil))
+		if w.Code != want {
+			t.Errorf("GET %q returned %d, want %d", path, w.Code, want)
+		}
+	}
+	check("/absent", http.StatusNotFound)
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	check("/absent", http.StatusInternalServerError)
+	check("?limit=1", http.StatusInternalServerError)
+}

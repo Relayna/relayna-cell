@@ -23,12 +23,13 @@ const segmentBytes int64 = 8 << 20
 var errJournalFull = errors.New("audit journal is full; archive old exports to release capacity")
 
 type Store struct {
-	mu          sync.Mutex
-	db          *sql.DB
-	dir         string
-	file        *os.File
-	size, total int64
-	fault       error
+	mu           sync.Mutex
+	db           *sql.DB
+	dir          string
+	file         *os.File
+	size, total  int64
+	fault        error
+	priorCellRow int64
 }
 
 func ID() string {
@@ -59,6 +60,12 @@ CREATE TABLE IF NOT EXISTS cells(id TEXT PRIMARY KEY, body BLOB NOT NULL);`)
 	if err = prepareIndexes(db); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("prepare audit indexes: %w", err)
+	}
+	// Cell rows are append-only, and Save updates existing rows in place.
+	// Only new rows can belong to this server's observer connections.
+	if err = db.QueryRow("SELECT coalesce(max(rowid),0) FROM cells").Scan(&s.priorCellRow); err != nil {
+		db.Close()
+		return nil, err
 	}
 	files, err := os.ReadDir(s.dir)
 	if err != nil {

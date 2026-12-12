@@ -167,10 +167,10 @@ func TestNormalExitDrainsLogsWithoutAuditFault(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			close(finish)
 			m.mu.Lock()
 			done := m.cells[c.ID].done
 			m.mu.Unlock()
+			close(finish)
 			select {
 			case <-done:
 			case <-time.After(3 * time.Second):
@@ -212,10 +212,10 @@ func TestDisconnectedObserverStopsActiveCell(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	m.ObserverDisconnected(c.ContainerID)
 	m.mu.Lock()
 	done := m.cells[c.ID].done
 	m.mu.Unlock()
+	m.ObserverDisconnected(c.ContainerID)
 	select {
 	case <-done:
 	case <-time.After(3 * time.Second):

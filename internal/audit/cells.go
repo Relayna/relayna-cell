@@ -2,10 +2,39 @@ package audit
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 
 	"github.com/sarattha/relayna-cell/pkg/cell"
 )
+
+var ErrCellNotFound = errors.New("Cell not found")
+
+func (s *Store) Cell(id string) (cell.Cell, error) {
+	var c cell.Cell
+	var body []byte
+	err := s.db.QueryRow("SELECT body FROM cells WHERE id=?", id).Scan(&body)
+	if errors.Is(err, sql.ErrNoRows) {
+		return c, ErrCellNotFound
+	}
+	if err != nil {
+		return c, err
+	}
+	err = json.Unmarshal(body, &c)
+	return c, err
+}
+
+// SessionCellID lets a draining observer deliver records after runtime cleanup
+// without accepting identities from before the server restart.
+func (s *Store) SessionCellID(container string) (string, error) {
+	var id string
+	err := s.db.QueryRow("SELECT id FROM cells WHERE "+containerID+"=? AND rowid>? ORDER BY rowid DESC LIMIT 1", container, s.priorCellRow).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return id, err
+}
 
 func (s *Store) Cells() ([]cell.Cell, error) {
 	cells, _, err := s.CellPage(context.Background(), cell.ListOptions{})
