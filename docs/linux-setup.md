@@ -1,16 +1,24 @@
-# Linux VM installation
+# Install Cell on Linux
 
-Prepare the [required infrastructure](#supported-profiles-and-prerequisites) below, then run these commands **on the target Linux machine**:
+Prepare the [required infrastructure](#supported-profiles-and-prerequisites) on a dedicated Linux host or VM. Setup changes host networking and systemd services and can restart Docker. For an upgrade, drain workloads and [back up the journal](audit-performance.md) before proceeding.
+
+For a fresh Docker installation without inference, start in a parent directory **on the target Linux machine**. Run only the prerequisite check first.
 
 ```bash
-git clone https://github.com/Relayna/relayna-cell.git
+git clone --branch cell-v0.2.0 https://github.com/Relayna/relayna-cell.git
 cd relayna-cell
-sudo bash scripts/setup-linux.sh
+sudo bash scripts/setup-linux.sh --engine docker --inference none --check
 ```
 
-If you already have the checkout, enter its root directory and skip cloning. The installer uses the checked-out version; select a release tag before setup when you need a specific version. From a Mac, either connect to your Linux machine over SSH and follow this guide there, or use the separate [macOS/Lima walkthrough](../README.md#start-on-macos). The Lima Make targets are run on macOS.
+If you already have the checkout, enter its root directory and skip cloning. The installer uses the checked-out version; select a release tag before setup when you need a specific version. From a Mac, either connect to your Linux machine over SSH and follow this guide there, or use the separate Lima workflow on the Mac. See the macOS guide in the documentation site (`docs/macos.md` in a checkout with the site sources).
 
-It asks, in order:
+Stop at any `[FAIL]` and correct the host configuration. Once you see `All prerequisites green. Check only: nothing installed.`, run the matching installation from the checkout root.
+
+```bash
+sudo bash scripts/setup-linux.sh --engine docker --inference none
+```
+
+Wait for `Relayna Cell is ready.` before submitting work. To choose a different profile, use the [automation options](#automation-and-preflight) or run `sudo bash scripts/setup-linux.sh` with no flags. The interactive installer asks, in order:
 
 1. **Docker or Podman.** Install and configure the chosen engine yourself first.
 2. **Ollama, llama.cpp, vLLM, SGLang, or skip local inference.** No engine is silently selected.
@@ -20,7 +28,7 @@ The setup script checks prerequisites before pulling images or installing Cell. 
 
 ## Supported profiles and prerequisites
 
-Use a dedicated systemd Linux VM, kernel 5.6 or newer, x86_64 or aarch64, and cgroup v2. Rootful operation is required. The initial supported host profile is Ubuntu/Debian without SELinux enforcement. The script rejects unsupported profiles; it does not disable security controls.
+Use a dedicated systemd Linux host or VM, kernel 5.6 or newer, x86_64 or aarch64, and cgroup v2. Rootful operation is required. The initial supported host profile is Ubuntu/Debian without SELinux enforcement. The script rejects unsupported profiles; it does not disable security controls.
 
 | Choice | Required infrastructure | Initial model/profile |
 | --- | --- | --- |
@@ -33,25 +41,41 @@ Use a dedicated systemd Linux VM, kernel 5.6 or newer, x86_64 or aarch64, and cg
 
 These are minimum checks for the small default model, not sizing guarantees for arbitrary models. A **32 GiB VM disk** is recommended for the CPU profiles: the Ollama image and Go builder consume substantially more disk than the small model itself, and reruns also need free staging space. CPU inference containers are capped at 2 CPUs/2 GiB; GPU inference containers at 2 CPUs/12 GiB host memory. Larger models require an explicit deployment change. GPU profiles are NVIDIA-only in this installer; CPU variants of vLLM/SGLang, ROCm, distributed serving, and gated-model credentials are not configured.
 
-Common utilities: Bash, Python 3.10 or newer with its SQLite module, curl, tar with zstd support, zstd, systemctl, and flock. Go, Compose, and a separate SQLite server are **not** host prerequisites. Without prebuilt binaries, a pinned Go builder container compiles Cell from the checkout.
+The checkout needs Git. Host tools include Bash, Python 3.10 or newer with SQLite 3.31+, curl, tar with zstd support, zstd, systemctl, and flock. Go, Compose, and a separate SQLite server are **not** host prerequisites. Without prebuilt binaries, a pinned Go builder container compiles Cell from the checkout.
 
 Install infrastructure using the upstream instructions: [Docker](https://docs.docker.com/engine/install/), [Podman](https://podman.io/docs/installation), and [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html). Configure Docker's NVIDIA runtime or Podman's NVIDIA CDI devices before selecting a GPU profile.
 
 ## Automation and preflight
 
+These are alternatives. Choose one engine and one inference profile. Run the corresponding command with `--check` before installing. Do not run the installation examples in sequence.
+
 ```bash
 # Read-only prerequisite checks: no image pulls or installation.
 sudo bash scripts/setup-linux.sh --engine docker --inference ollama --check
+```
 
-# Full setup, including model download, inference, logs, and dashboards.
+For Docker with Ollama, including model download, inference, logs, and dashboards:
+
+```bash
 sudo bash scripts/setup-linux.sh --engine docker --inference ollama
-sudo bash scripts/setup-linux.sh --engine podman --inference llama.cpp
+```
 
-# Existing local GGUF; no model download.
+For Podman with the default llama.cpp model:
+
+```bash
+sudo bash scripts/setup-linux.sh --engine podman --inference llama.cpp
+```
+
+For an existing local GGUF file:
+
+```bash
 sudo bash scripts/setup-linux.sh --engine podman --inference llama.cpp \
   --model /srv/models/model.gguf
+```
 
-# Bring your own native Linux binaries to skip the builder container.
+To skip the builder container with matching native Linux binaries:
+
+```bash
 sudo bash scripts/setup-linux.sh --engine docker --inference none \
   --bin-dir /srv/cell-binaries
 ```
@@ -72,20 +96,26 @@ A successful `--check` ends with `All prerequisites green. Check only: nothing i
 - Loki, Grafana Alloy, Grafana, persistent volumes, the Loki datasource, **overview and audit dashboards**, and the selected inference profile.
 - A restricted inference gateway. Cells can call Chat Completions; model pull/delete and other management routes are blocked. Infrastructure uses ordinary containers; every Cell uses gVisor.
 
-The image catalog is [`deploy/linux/images.json`](../deploy/linux/images.json). Installation records resolved image digests and choices in `/etc/relayna-cell/setup.json`. Runtime and model downloads use HTTPS; gVisor and the default GGUF also have checked hashes. No `curl | sh` installer is used.
+The image catalog is [`deploy/linux/images.json`](https://github.com/Relayna/relayna-cell/blob/cell-v0.2.0/deploy/linux/images.json). Installation records resolved image digests and choices in `/etc/relayna-cell/setup.json`. Runtime and model downloads use HTTPS; gVisor and the default GGUF also have checked hashes. No `curl | sh` installer is used.
 
 ## Completion checks and access
 
 Setup is successful only when the verification script passes: a real gVisor execution runs as UID 65532, root filesystem writes and direct internet access fail, workspace writes succeed, SecCheck process evidence appears, SQLite passes `quick_check`, and an exact output event is found through Alloy in Loki. Grafana must expose both dashboards and a healthy Loki datasource. If inference is selected, a Cell must get a real model response while model-management requests and proxied/direct internet requests are denied.
 
 ```bash
+cell --version
+/opt/relayna-cell/bin/cell-server --version
+/opt/relayna-cell/bin/cell-task --version
 sudo cell health
+sudo cell stats
 sudo python3 /opt/relayna-cell/scripts/verify-linux-setup.py
 systemctl status cell-server relayna-infrastructure
 sudo journalctl -u cell-server -u relayna-infrastructure -n 100
 ```
 
-Grafana listens on **127.0.0.1:3000**. For a remote VM:
+Check that each binary reports 0.2.0 and health reports `ok`. If verification fails, pause new work and inspect the service logs above. After verification, use the [operator CLI](cli.md) to list and inspect Cells.
+
+Grafana listens on **127.0.0.1:3000**. For a remote VM, open a tunnel from your workstation, substituting your SSH target. Leave the tunnel running while viewing the dashboard.
 
 ```bash
 ssh -L 3000:127.0.0.1:3000 USER@LINUX_HOST
@@ -93,13 +123,13 @@ ssh -L 3000:127.0.0.1:3000 USER@LINUX_HOST
 
 Open [overview](http://127.0.0.1:3000/d/relayna-cell) or [audit](http://127.0.0.1:3000/d/relayna-cell-audit). Grafana has anonymous **Viewer** access on loopback. Loki is on loopback port 3100. Do not expose either unauthenticated service directly to the internet.
 
-Inference settings are in `/etc/relayna-cell/inference.json`. The host-only endpoint is `http://127.0.0.1:18080/v1`. Create a Cell with the generated exact gateway grant:
+If you selected inference, settings are in `/etc/relayna-cell/inference.json`. The host-only endpoint is `http://127.0.0.1:18080/v1`. Create a Cell with the generated exact gateway grant:
 
 ```bash
 sudo cell create -f /etc/relayna-cell/model-cell.json
 ```
 
-For OpenAI Agents SDK, follow the [uv project and rootful container build instructions](../examples/agents-sdk/README.md). Use the recorded model and `base_url` inside a Cell, or `host_base_url` from a trusted Linux host process. A Cell's loopback address refers to itself; the host-only endpoint is for host clients. The Linux smoke test validates the selected backend's Chat Completions response, not every framework/tool-calling combination. Arbitrary model choices must support the intended agent tool schema. The `make agents-build` and `make model-smoke` helpers use the separate macOS/Lima stack.
+Save the returned ID and use `sudo cell delete CELL_ID` after testing. For OpenAI Agents SDK, follow the [uv project and rootful container build instructions](https://github.com/Relayna/relayna-cell/blob/cell-v0.2.0/examples/agents-sdk/README.md). Use the recorded model and `base_url` inside a Cell, or `host_base_url` from a trusted Linux host process. A Cell's loopback address refers to itself; the host-only endpoint is for host clients. The Linux smoke test validates the selected backend's Chat Completions response, not every framework/tool-calling combination. Arbitrary model choices must support the intended agent tool schema. The `make agents-build` and `make model-smoke` helpers use the separate macOS/Lima stack.
 
 ## Reruns and lifecycle
 
@@ -107,7 +137,17 @@ Rerunning setup with the same container engine preserves the journal, Loki data,
 
 Names beginning `relayna-linux-` are managed using the `dev.relayna.installation=linux-v1` ownership label; foreign resources with those names are not removed. Never remove the named volumes to restart services. `systemctl restart relayna-infrastructure` recreates the owned containers, regenerates the gateway address and example grant, and reuses stored data. Recreate model-enabled Cells after an infrastructure restart because the gateway IP may change.
 
-If setup fails, it exits nonzero and leaves logs and persistent data for diagnosis; it does not claim success or erase the journal. Fix the reported error and rerun. Services are enabled at boot. Stop both with `sudo systemctl stop cell-server relayna-infrastructure`.
+If setup fails, it exits nonzero and leaves logs and persistent data for diagnosis; it does not claim success or erase the journal. Fix the reported error and rerun. Services are enabled at boot. After finishing active work, stop both with `sudo systemctl stop cell-server relayna-infrastructure`. Resume with `sudo systemctl start relayna-infrastructure cell-server` and repeat the health and verification checks.
+
+## Troubleshooting
+
+| Symptom | Next check |
+| --- | --- |
+| Preflight rejects rootless operation, SELinux enforcement or a missing firewall chain | Use a dedicated host with the supported engine and security profile. Keep the host's protections enabled. |
+| A Cell fails during preparation | Save the assigned ID, if any. Check `sudo cell events CELL_ID`, the engine's local image store, runtime registration and server logs. Avoid switching to a different runtime. |
+| The SDK image exists but the service cannot find it | Build with `sudo docker` or `sudo podman` on this host, matching the installed engine. Rootless engines and remote contexts have separate image stores. |
+| Verification fails after a restart | Check `sudo cell health`, service logs and the generated gateway grant. A gateway address can change. Recreate the model-enabled session after resolving the issue. |
+| Grafana has no events | Confirm the tunnel or loopback port, widen the time range and compare the Cell ID with the [journal](dashboards.md#recover-missing-history). |
 
 ## Validation limits
 

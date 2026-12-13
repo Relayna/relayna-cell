@@ -5,7 +5,9 @@ keeps its broker connection, owns task delivery and retries, and publishes the
 terminal status and result. Cell runs the handler in an offline gVisor container
 and records its execution and cleanup.
 
-Run these commands on the Linux host or VM running Cell. The launcher needs
+Run these commands from the repository root on the Linux host or VM running
+Cell. In the Lima guest, use `/opt/relayna-cell` as the working directory.
+The launcher needs
 access to the root-only operator socket. Treat any process with that socket
 access as a Cell operator. An SDK worker can use an operator-configured launcher
 that runs this binary with fixed arguments. Keep the launcher, image, socket
@@ -75,7 +77,7 @@ successful result.
 
 The SDK can map `attempt_id` to the status envelope and put `cell_id` and
 `execution_id` under `meta.cell`. For a normal response, use the known Cell ID to
-inspect the audit with `sudo ./bin/cell events CELL_ID`. Each Cell's
+inspect the audit with `sudo /opt/relayna-cell/bin/cell events CELL_ID`. Each Cell's
 trusted `cell.requested` event also carries its generated name. That name is
 `sdk-task:` followed by the lowercase hexadecimal SHA-256 of
 `<task byte length>:<task ID><attempt byte length>:<attempt ID>`, assembled
@@ -135,7 +137,8 @@ Start the Cell server with
 `--task-inference-config /etc/relayna-cell/task-inference.json`. The config and
 both credential files must be owner-only regular files owned by the daemon
 user. Store them under an operator-controlled directory. Restart the daemon
-when rotating the files.
+when rotating the files. The URL, model and registration below are placeholders.
+Use the managed endpoint and registration from your own Gateway configuration.
 
 ```json
 {
@@ -239,8 +242,15 @@ directory, ideally on a volume with independent retention.
 
 ```sh
 sudo install -d -m 0700 /var/lib/relayna-cell-audit
-sudo cell-server --audit-archive-dir /var/lib/relayna-cell-audit \
-    --audit-hot-retention 24h
+```
+
+During planned downtime, add the following arguments to the existing
+`cell-server` service command, preserving the selected engine and other
+options. Apply the updated service definition and restart the service.
+Starting another server against the live journal will fail its exclusive lock.
+
+```text
+--audit-archive-dir /var/lib/relayna-cell-audit --audit-hot-retention 24h
 ```
 
 The server checks at startup and every minute. Once a segment is old enough,

@@ -21,7 +21,7 @@ Return to the repository root with `cd ../..` before using the container or Make
 
 uv creates a local `.venv` and downloads Python 3.13 if needed. No manual environment activation or `pip install` is required. `.venv` is excluded from Git, container builds, and Lima uploads.
 
-The help command checks that the SDK imports successfully; it does not run a model. Agent execution requires a running Cell service and a compatible inference endpoint. `--mode contained` must run inside Cell; the script checks for the Cell init file and sandbox UID. The delegated runner requires authorized access to Cell's Linux Unix socket. Its actions outside Cell remain trusted host activity. See the [Linux setup guide](../../docs/linux-setup.md) or the [macOS walkthrough](../../README.md#start-on-macos) to prepare the services.
+The help command checks that the SDK imports successfully; it does not run a model. Agent execution requires a running Cell service and a compatible inference endpoint. `--mode contained` must run inside Cell; the script checks for the Cell init file and sandbox UID. The delegated runner requires authorized access to Cell's Linux Unix socket. Its actions outside Cell remain trusted host activity. See the [Linux setup guide](../../docs/linux-setup.md) or the [macOS walkthrough](../../docs/macos.md) to prepare the services.
 
 After changing dependencies, commit both `pyproject.toml` and `uv.lock`:
 
