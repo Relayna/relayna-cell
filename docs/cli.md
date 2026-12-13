@@ -12,7 +12,11 @@ sudo cell health
 
 Global connection options precede the command. Choose the default Unix socket, a different `--socket PATH`, or `--lima VM`. Place command options before positional arguments. Use `--` after the Cell ID to separate a workload command from Cell options.
 
+The default socket is `/run/relayna-cell/api.sock`. Access grants operator authority. Keep it root-only. A healthy 0.2.0 server returns `status` of `ok` and `api_version` of `v1alpha1`. Use the platform verifier to check gVisor and downstream delivery.
+
 ## Find work
+
+Substitute the cursor printed on stderr for `LAST_CELL_ID` only when another page exists.
 
 ```sh
 sudo cell list --state active --format table
@@ -28,10 +32,17 @@ Pages run in ascending Cell ID order. Use `--limit` with 1–1000 and keep the s
 
 ## Inspect one Cell
 
+Replace `CELL_ID` with a full ID from `create` or `list`. Use `events CELL_ID` for all retained records. The example cursor skips sequences through 100. Press Ctrl+C to end a follow.
+
 ```sh
 sudo cell inspect CELL_ID
 sudo cell events --after 100 CELL_ID
 sudo cell events --follow CELL_ID
+```
+
+To run a new command in a running session with Python available:
+
+```sh
 sudo cell exec --timeout 30 CELL_ID -- python --version
 ```
 
@@ -47,6 +58,8 @@ sudo cell stats CELL_ID
 ```
 
 The first command reads `GET /v1alpha1/stats`. It reports the current count of preparing and running Cells, the admission limit and journal health. Only live export bytes count toward the 256 MiB export budget. SQLite and WAL file sizes are separate. Leave additional space for archives, indexes and temporary files. The sample is a snapshot, so values may change during a request.
+
+Compare `active_cells` with `active_limit`, then check `journal.healthy`, `journal.export_bytes` and `journal.export_limit_bytes`. If auditing fails, pause work, preserve the journal and [check export storage](dashboards.md#recover-missing-history).
 
 The second command reads `GET /v1alpha1/cells/{id}/stats` for a running Cell. Compare `usage.memory_bytes` with `memory_limit_bytes`. CPU usage is cumulative microseconds for the container cgroup, including runtime overhead. To estimate average CPU cores consumed, divide the change in `usage.cpu_usage_usec` by elapsed microseconds between two samples. Compare that value with `cpu_limit`.
 

@@ -16,7 +16,7 @@
 <body>
 <main id="relayna-guide">
 <h1 class="sr-only">Relayna Cell architecture guide</h1>
-<div class="eyebrow">Relayna Cell / implemented MVP / repository snapshot · 7 Nov 2026</div>
+<div class="eyebrow">Relayna Cell / 0.2.0 / macOS and Lima deployment</div>
 <nav class="tabs" role="tablist" aria-label="Architecture chapters">
 <button type="button" role="tab" id="tab-map" aria-controls="map" aria-selected="true">System map</button>
 <button type="button" role="tab" id="tab-components" aria-controls="components" aria-selected="false">Components</button>
@@ -91,11 +91,11 @@
 <tr><td><a href="http://localhost:3300/d/relayna-cell-audit/relayna-cell-investigation" target="_blank" rel="noopener">Investigation</a></td><td>Cell/time-filtered lifecycle, command, runtime and network records; workload output; expandable raw JSON. Cell links preserve investigation context</td></tr>
 <tr><td>Indexed labels</td><td><code>service_name</code>, <code>environment</code>, <code>source</code>. Export filenames are removed</td></tr>
 <tr><td>Structured metadata</td><td><code>cell_id</code>, <code>execution_id</code>, <code>event_id</code>, <code>event_kind</code></td></tr>
-<tr><td>Totals and charts</td><td>Overview headline/category totals deduplicate event IDs; requested Cells use Cell IDs. Activity charts and evidence-source distribution count received records and can include replay duplicates</td></tr>
-<tr><td>Outcomes</td><td>API success means exit code 0, including file helpers. Expected restriction-test failures are included. A Cell’s “exited” lifecycle state does not guarantee exit code 0</td></tr>
+<tr><td>Totals and charts</td><td>Whole-window totals use distinct Cell, execution or event IDs. Charts, evidence-source distribution and p95 exit time can include replay duplicates</td></tr>
+<tr><td>Outcomes</td><td>API success requires exit code 0 with no execution failure in the window. File helpers count too. Check <code>task.finished</code> for SDK results. A deleted Cell can have either verdict</td></tr>
 <tr><td>Retention and coverage</td><td>Loki retains seven days. Deleting a Cell keeps journal history. Ingestion delays, replay and retention can make Loki differ from SQLite. Zero gap reports do not prove complete coverage</td></tr>
 </tbody></table></div>
-<p class="caption">CPU/memory utilization and live Cell-state telemetry are not collected by the current logging stack. Environment arrays are stripped from runtime events, but arguments and workload output may still contain sensitive application data.</p>
+<p class="caption">Use <code>cell stats</code> for current capacity and <code>cell stats CELL_ID</code> for a running Cell’s memory and cumulative CPU. Grafana has no history for these samples. Environment arrays are stripped from runtime events, but arguments and workload output may still contain sensitive application data.</p>
 </section>
 
 <section id="operations" role="tabpanel" aria-labelledby="tab-operations" hidden>
@@ -106,7 +106,11 @@
 <div class="table-wrap"><table><thead><tr><th>Request</th><th>Behavior</th></tr></thead><tbody>
 <tr><td><code>GET /healthz</code></td><td>Journal-health check and API version; not a full end-to-end observability check</td></tr>
 <tr><td><code>POST /v1alpha1/cells</code></td><td>Validate, create and start a Cell</td></tr>
-<tr><td><code>GET /v1alpha1/cells[/{id}]</code></td><td>List Cells or read one Cell’s state</td></tr>
+<tr><td><code>GET /v1alpha1/cells[/{id}]</code></td><td>List Cells with optional state, limit and exclusive after ID, or read one Cell’s state</td></tr>
+<tr><td><code>GET /v1alpha1/stats</code></td><td>Active slots, admission limit, journal health and storage</td></tr>
+<tr><td><code>GET /v1alpha1/cells/{id}/stats</code></td><td>On-demand CPU and memory sample for a running Cell on a supported cgroup v2 host</td></tr>
+<tr><td><code>GET /v1alpha1/cells/{id}/task-inference</code></td><td>Bounded inference decisions for an opted-in task</td></tr>
+<tr><td><code>PUT /v1alpha1/cells/{id}/task-outcome</code></td><td>Trusted launcher reports a verdict stage for a task created with <code>?task_outcome=1</code></td></tr>
 <tr><td><code>DELETE /v1alpha1/cells/{id}</code></td><td>Stop/delete runtime resources and retain history; preparing Cells reject deletion</td></tr>
 <tr><td><code>POST /v1alpha1/cells/{id}/exec</code></td><td>Run one command; stream NDJSON stdout/stderr/exit/error frames. Byte data is JSON base64</td></tr>
 <tr><td><code>PUT / GET …/cells/{id}/files?path=…</code></td><td>Workspace-relative transfer via cell-init. File bytes are not copied into workload-output audit records; helper executions are recorded</td></tr>
@@ -126,8 +130,8 @@
 </section>
 
 <section id="sources" role="tabpanel" aria-labelledby="tab-sources" hidden>
-<header class="intro"><h2>Implementation scope and source map</h2><p>This guide describes the repository implementation as of 7 November 2026. It is an explanatory document, not a live status page. No credentials, live API calls or external assets are embedded.</p></header>
-<div class="two"><article class="note"><h3>Implemented now</h3><ul><li>Apple Silicon Mac → Ubuntu 24.04 ARM64 Lima VM: 4 CPUs, 8 GiB RAM, 40 GiB disk</li><li>Docker backend and required gVisor <code>runsc-cell</code> with systrap; no fallback runtime</li><li>Delegated and contained SDK agent tests using local Qwen3 4B Instruct</li><li>Network, filesystem and resource restrictions; process and connection observation</li><li>SQLite journal → Alloy → Loki → two provisioned Grafana dashboards</li><li>Named SDK task profiles, per-attempt artifact bundles, and optional audit export archival</li></ul></article><article class="note"><h3>Future work, not current architecture</h3><ul><li>Kubernetes backend / evaluation of SIG Agent Sandbox</li><li>Separated privileged node service and remote control plane</li><li>Multi-tenant identity, per-principal authorization and production secret broker</li><li>Persistent workspaces</li><li>Audit ingestion-lag alerting and resource utilization telemetry</li></ul></article></div>
+<header class="intro"><h2>Implementation scope and source map</h2><p>This guide illustrates the Cell 0.2.0 Lima deployment. The separate native Linux installer also supports rootful Podman. No credentials, live API calls or external assets are embedded.</p></header>
+<div class="two"><article class="note"><h3>Implemented now</h3><ul><li>Apple Silicon Mac → Ubuntu 24.04 ARM64 Lima VM: 4 CPUs, 8 GiB RAM, 40 GiB disk</li><li>Docker backend and required gVisor <code>runsc-cell</code> with systrap; no fallback runtime</li><li>Delegated and contained SDK agent tests using local Qwen3 4B Instruct</li><li>Network, filesystem and resource restrictions; process and connection observation</li><li>SQLite journal → Alloy → Loki → two provisioned Grafana dashboards</li><li>Named SDK task profiles, per-attempt artifact bundles, and optional audit export archival</li></ul></article><article class="note"><h3>Future work, not current architecture</h3><ul><li>Kubernetes backend / evaluation of SIG Agent Sandbox</li><li>Separated privileged node service and remote control plane</li><li>Multi-tenant identity, per-principal authorization and production secret broker</li><li>Persistent workspaces</li><li>Audit ingestion-lag alerting and historical resource telemetry</li></ul></article></div>
 <h3 class="spacer">Pinned versions in this snapshot</h3>
 <p class="small spacer"><code>gVisor release-20261102.0</code> · <code>OpenAI Agents SDK 0.24.0</code> · <code>Ollama 0.40.15</code> · <code>Loki 3.7.9</code> · <code>Alloy 1.21.3</code> · <code>Grafana 13.3.0</code>. These are repository pins, not a claim about the latest upstream releases.</p>
 <h3 class="spacer">Where to verify each decision</h3><div id="source-list" class="sources"></div>
