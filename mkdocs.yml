@@ -1,4 +1,5 @@
 site_name: Relayna Cell
+site_url: https://relayna.github.io/relayna-cell/
 site_description: Run isolated agent workloads on a dedicated Linux host and inspect their execution evidence.
 repo_url: https://github.com/Relayna/relayna-cell
 repo_name: Relayna/relayna-cell

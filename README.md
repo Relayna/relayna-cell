@@ -2,7 +2,7 @@
 
 Run an agent's tools or its entire process tree in a short-lived gVisor sandbox. Each Cell has a bounded workspace, a deadline and an egress policy. After cleanup, use its ID to inspect the command, process and network evidence in the host's SQLite journal.
 
-[Operator guides](docs/index.md) · [First session](docs/session.md) · [SDK task](examples/relayna-sdk-task/README.md) · [Investigate a failure](docs/evidence.md) · [Changelog](CHANGELOG.md)
+[Operator guides](docs/index.md) · [Documentation site](https://relayna.github.io/relayna-cell/) · [First session](docs/session.md) · [SDK task](examples/relayna-sdk-task/README.md) · [Investigate a failure](docs/evidence.md) · [Changelog](CHANGELOG.md)
 
 **[Cell 0.2.0](https://github.com/Relayna/relayna-cell/releases/tag/cell-v0.2.0)** is a development MVP for one trusted operator on a dedicated Linux host or VM. The API is `v1alpha1`. Upgrading from 0.1.0 requires downtime, a journal backup and room for the [initial index build](docs/audit-performance.md). Upgrade server, clients and dashboards together.
 
