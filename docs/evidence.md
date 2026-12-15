@@ -31,6 +31,10 @@ echo "launcher exit $?"
 
 Require exit zero, matching task and attempt IDs, `status` and `stage` both `completed`, and `result.echo.value` equal to `hello`. Save the **cell_id** and **execution_id**. Another invocation creates another Cell even with identical input. If the response is incomplete or an acknowledgement was lost, reconcile the journal and worker state before retrying.
 
+## Resume after feedback
+
+The [interactive summary example](https://github.com/Relayna/relayna-cell/tree/main/examples/interactive-summary) in the current checkout uses the 0.2.0 launcher. A trusted worker checkpoints the original text and the validated result outside the sandbox. After accepting a new bullet count it launches a fresh Cell with the same task ID and a new attempt ID. Keep each revision's Cell and execution IDs to investigate the attempts separately. A completed `task.finished` event covers that segment. The worker owns feedback, cancellation and final delivery.
+
 ## Inspect the journal
 
 On the same Linux host or guest, substitute the full returned ID. For a session use its `id`. On the Mac, use `./scripts/cell` from the checkout in place of `sudo /opt/relayna-cell/bin/cell`.
