@@ -42,9 +42,9 @@ server or load it there. From the same checkout and shell, use the synthetic
 payload above.
 
 ```sh
-sudo docker build -t relayna-conversation/filter-cell:v1 examples/conversation-filter
+sudo docker build -t relayna-conversation/filter-cell:v2 examples/conversation-filter
 printf '{"task_id":"filter-1","attempt_id":"a1","payload":%s}\n' "$payload" |
-  sudo /opt/relayna-cell/bin/cell-task --image relayna-conversation/filter-cell:v1
+  sudo /opt/relayna-cell/bin/cell-task --image relayna-conversation/filter-cell:v2
 ```
 
 Require exit zero, matching task and attempt IDs, `completed` status and stage,
