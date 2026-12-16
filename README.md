@@ -56,6 +56,8 @@ echo "exit $?"
 
 For a task that waits for feedback, [resume a summary in a fresh Cell](examples/interactive-summary/README.md). The trusted worker keeps the checkpoint between revisions.
 
+To [filter search results offline](examples/conversation-filter/README.md), pass a JSON source list to a single Cell. The handler removes duplicates and matches a keyword without visiting any URLs.
+
 The host, engine and Cell services are trusted. Every Cell requires gVisor, with no `runc` fallback. Runtime observations are asynchronous. Silent removal of a trace session can go undetected. Read the [architecture and limits](docs/architecture.md) before choosing a workload.
 
 [Relayna](https://github.com/Relayna/relayna) maps the wider system. The [SDK](https://github.com/Relayna/relayna-sdk) runs workers, [Spooltail](https://github.com/Relayna/relayna-spooltail) owns durable delivery, [Gateway](https://github.com/Relayna/relayna-gateway) governs access and [Studio](https://github.com/Relayna/relayna-studio) investigates tasks across attempts.
