@@ -38,6 +38,7 @@ make test         # Go tests with the race detector and go vet
 make coverage     # race tests with cross-package coverage in coverage.out
 make dashboards-test # offline dashboard generation and fixture checks
 python3 scripts/test-linux-setup.py # installer tests using temporary directories
+python3 -m unittest discover -s examples/interactive-summary # handler and host checkpoint tests
 ```
 
 Expect successful Go tests, no formatting or vet diagnostics, matching dashboard JSON and passing Python tests. The coverage report is `coverage.out`.

@@ -54,6 +54,8 @@ echo "exit $?"
 | Contained agent | Initial agent command and descendants | Optional inference service reached through an explicit grant |
 | SDK task | Handler and its payload | Trusted launcher, worker, broker connection and result delivery |
 
+For a task that waits for feedback, [resume a summary in a fresh Cell](examples/interactive-summary/README.md). The trusted worker keeps the checkpoint between revisions.
+
 The host, engine and Cell services are trusted. Every Cell requires gVisor, with no `runc` fallback. Runtime observations are asynchronous. Silent removal of a trace session can go undetected. Read the [architecture and limits](docs/architecture.md) before choosing a workload.
 
 [Relayna](https://github.com/Relayna/relayna) maps the wider system. The [SDK](https://github.com/Relayna/relayna-sdk) runs workers, [Spooltail](https://github.com/Relayna/relayna-spooltail) owns durable delivery, [Gateway](https://github.com/Relayna/relayna-gateway) governs access and [Studio](https://github.com/Relayna/relayna-studio) investigates tasks across attempts.
