@@ -1,5 +1,12 @@
 # Relayna Cell changelog
 
+## 0.3.0 — 2026-12-17
+
+- Run a [summary task](examples/interactive-summary/README.md) in a fresh Cell for each attempt. A trusted supervisor checkpoints revisions outside the sandbox so a worker can resume after feedback.
+- [Filter sources](examples/conversation-filter/README.md) without network access. The handler drops invalid URLs, keeps the first record for each normalized URL and applies the keyword and result limit in that order.
+- Refresh base packages in the filter and SDK sample images. Rebuild these images to pick up the fixes.
+- The management API stays at `v1alpha1`. Existing launchers can run both examples.
+
 ## 0.2.0 — 2026-12-12
 
 ### Performance

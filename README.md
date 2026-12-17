@@ -4,6 +4,8 @@ Run an agent's tools or its entire process tree in a short-lived gVisor sandbox.
 
 [Operator guides](docs/index.md) · [Documentation site](https://relayna.github.io/relayna-cell/) · [First session](docs/session.md) · [SDK task](examples/relayna-sdk-task/README.md) · [Investigate a failure](docs/evidence.md) · [Changelog](CHANGELOG.md)
 
+**Source version 0.3.0** includes the [interactive summary](examples/interactive-summary/README.md) and [source filter](examples/conversation-filter/README.md). Build these examples from this checkout. The installation instructions below use the published binaries.
+
 **[Cell 0.2.0](https://github.com/Relayna/relayna-cell/releases/tag/cell-v0.2.0)** is a development MVP for one trusted operator on a dedicated Linux host or VM. The API is `v1alpha1`. Upgrading from 0.1.0 requires downtime, a journal backup and room for the [initial index build](docs/audit-performance.md). Upgrade server, clients and dashboards together.
 
 ## Choose a starting point
@@ -55,6 +57,8 @@ echo "exit $?"
 | SDK task | Handler and its payload | Trusted launcher, worker, broker connection and result delivery |
 
 For a task that waits for feedback, [resume a summary in a fresh Cell](examples/interactive-summary/README.md). The trusted worker keeps the checkpoint between revisions.
+
+To [filter search results offline](examples/conversation-filter/README.md), pass a JSON source list to a single Cell. The handler removes duplicates and matches a keyword without visiting any URLs.
 
 The host, engine and Cell services are trusted. Every Cell requires gVisor, with no `runc` fallback. Runtime observations are asynchronous. Silent removal of a trace session can go undetected. Read the [architecture and limits](docs/architecture.md) before choosing a workload.
 

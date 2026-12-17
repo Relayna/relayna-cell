@@ -35,6 +35,10 @@ Require exit zero, matching task and attempt IDs, `status` and `stage` both `com
 
 The [interactive summary example](https://github.com/Relayna/relayna-cell/tree/main/examples/interactive-summary) in the current checkout uses the 0.2.0 launcher. A trusted worker checkpoints the original text and the validated result outside the sandbox. After accepting a new bullet count it launches a fresh Cell with the same task ID and a new attempt ID. Keep each revision's Cell and execution IDs to investigate the attempts separately. A completed `task.finished` event covers that segment. The worker owns feedback, cancellation and final delivery.
 
+## Filter search results
+
+The [source filter example](https://github.com/Relayna/relayna-cell/tree/main/examples/conversation-filter) uses one offline attempt per source list. The launcher returns matching records in `result.sources`. An empty list is a successful result. A malformed source record makes the handler exit nonzero with a generic diagnostic. Look for a failed `task.finished` verdict at stage `execution` and confirm cleanup separately. The journal can contain successful output, including URLs and snippets.
+
 ## Inspect the journal
 
 On the same Linux host or guest, substitute the full returned ID. For a session use its `id`. On the Mac, use `./scripts/cell` from the checkout in place of `sudo /opt/relayna-cell/bin/cell`.
