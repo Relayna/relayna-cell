@@ -2,6 +2,12 @@
 
 A Cell is a disposable gVisor sandbox. Submit commands to a session, start a contained agent, or let a trusted launcher run one SDK task. Your durable handle is the **Cell ID**. Keep it when the workspace goes away.
 
+## Source version 0.3.0
+
+Use the [summary supervisor](https://github.com/Relayna/relayna-cell/tree/main/examples/interactive-summary) to resume a task after feedback, or the [source filter](https://github.com/Relayna/relayna-cell/tree/main/examples/conversation-filter) for a single offline transformation. Keep broker credentials, checkpoints and the operator socket on the trusted host. A waiting task can release its sandbox and start a new attempt when input arrives.
+
+## Published installation examples
+
 These guides cover [Cell 0.2.0](https://github.com/Relayna/relayna-cell/releases/tag/cell-v0.2.0) at [4470e02](https://github.com/Relayna/relayna-cell/commit/4470e02a7056d8b9a0298e37e4a7b99d69be1cf1), with management API `v1alpha1`. The documentation site was added after the tag. The workflows use released runtime behavior.
 
 ## Start with your machine
